@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sofos · Lectura crítica</title>
+<style>html.embebido header.top,html.embebido footer{display:none!important}</style>
+<script>(function(){var e=false;try{e=window.self!==window.top}catch(x){e=true}if(e)document.documentElement.classList.add('embebido')})();</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -307,6 +309,7 @@ tr.me td{background:var(--tint);font-weight:700}
     <nav class="main" aria-label="Secciones">
       <a href="#inicio" data-nav="inicio">Inicio</a>
       <a href="#estudiante" data-nav="estudiante">Estudiantes</a>
+      <a href="juego3d/">Explorar en 3D</a>
       <a href="#docente" data-nav="docente">Docentes</a>
       <a href="#banco" data-nav="banco">Banco de textos</a>
       <a href="#materiales" data-nav="materiales">Materiales</a>
@@ -702,7 +705,7 @@ async function montarMapa(res,preview){
 }
 
 /* ---------- Estudiante ---------- */
-function vEstudiante(){
+function vEstudiante(){if(/^#mision/.test(location.hash))return;
   if(!st.codigo){
     app.innerHTML=`<div class="wrap page">
       <div class="login"><div>

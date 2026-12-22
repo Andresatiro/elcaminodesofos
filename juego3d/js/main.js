@@ -314,16 +314,20 @@ function boot(saved = {}) {
       return;
     }
     const s = near.ref, i = s.id - 1, M = MISIONES[s.id], n = nextIdx();
-    if (S.done[i]) { modal(`<p class="eyebrow">Misión ${s.id} · superada</p><h2>${esc(M.titulo)}</h2><p>Ya superaste esta misión. Puedes repetirla en la plataforma para practicar.</p>`, [{ t: 'Seguir explorando', primary: true }]); return; }
+    if (S.done[i]) { modal(`<p class="eyebrow">Misión ${s.id} · superada</p><h2>${esc(M.titulo)}</h2><p>Ya superaste esta misión. Puedes repetirla para practicar.</p>`, PLAT.ok ? [{ t: 'Repetir la misión', primary: true, fn: () => { closeModal(); abrirMision(s.id); } }, { t: 'Seguir explorando' }] : [{ t: 'Seguir explorando', primary: true }]); return; }
     if (n !== i) { modal(`<p class="eyebrow">Misión ${s.id} · bloqueada</p><h2>${esc(M.titulo)}</h2><p>Esta estación se abre después de la <b>misión ${n + 1}</b>. Sigue la flecha amarilla.</p>`, [{ t: 'Entendido', primary: true }]); return; }
     modal(`<p class="eyebrow">Misión ${s.id} · ${esc(s.lugar)}</p><h2>${esc(M.titulo)}</h2>
       <dl><dt>Foco</dt><dd>${esc(M.foco)}</dd><dt>Texto</dt><dd>${esc(M.texto)} · ${esc(M.tipo)}</dd><dt>Estrategia</dt><dd>${esc(M.estrategia)}</dd></dl>
       <p>${esc(M.intro)}</p>
-      <p class="note">En la plataforma Sofos, esta estación abre la misión real: 6 preguntas con retroalimentación inmediata y la ruta adaptativa (entrenamiento, avance o desafío del sabio).</p>`,
-      [{ t: 'Superar la misión (demo)', primary: true, fn: () => { complete(i); closeModal(); } }, { t: 'Seguir explorando' }]);
+      ${PLAT.ok ? (PLAT.codigo() ? `<p class="note">Vas a entrar a la misión con el código <b>${esc(PLAT.codigo())}</b>. Tu resultado queda guardado en la plataforma y en el panel del docente.</p>` : `<p class="note">Primero entra con tu código de estudiante. Después se abre la misión.</p>`) : `<p class="note">En la plataforma Sofos, esta estación abre la misión real: 6 preguntas con retroalimentación inmediata y la ruta adaptativa (entrenamiento, avance o desafío del sabio). Esta copia es una demostración.</p>`}`,
+      PLAT.ok ? [{ t: s.id === 10 ? 'Escribir mi postura' : 'Abrir la misión', primary: true, fn: () => { closeModal(); abrirMision(s.id); } }, { t: 'Seguir explorando' }]
+        : [{ t: 'Superar la misión (demo)', primary: true, fn: () => { complete(i); closeModal(); } }, { t: 'Seguir explorando' }]);
   }
   function complete(i) {
-    S.done[i] = true; save(); snd.fanfarria(); updateHUD();
+    S.done[i] = true; save(); celebrar(i);
+  }
+  function celebrar(i) {
+    snd.fanfarria(); updateHUD();
     const gNext = cur.gates.find(g => g.kind === 'next');
     if (S.done.every(Boolean)) { final(); return; }
     if (gNext && gNext.need.includes(i) && gNext.need.every(k => S.done[k])) {
@@ -346,7 +350,7 @@ function boot(saved = {}) {
     box.innerHTML = Array.from({ length: 90 }, (_, k) => `<i style="left:${Math.random() * 100}%;background:${cols[k % 5]};animation-delay:${Math.random() * 1.5}s;animation-duration:${2.5 + Math.random() * 2}s"></i>`).join('');
     setTimeout(() => { box.hidden = true; box.innerHTML = ''; }, 6000);
   }
-  function reset() { S.done = S.done.map(() => false); save(); if (cur.id !== 1) travel(1).then(() => { pos.set(SPAWN.x, SPAWN.z); heading = SPAWN.yaw; cam.yaw = heading; }); else { pos.set(SPAWN.x, SPAWN.z); heading = SPAWN.yaw; cam.yaw = heading; } updateHUD(); }
+  function reset() { if (!PLAT.codigo()) S.done = S.done.map(() => false); save(); if (cur.id !== 1) travel(1).then(() => { pos.set(SPAWN.x, SPAWN.z); heading = SPAWN.yaw; cam.yaw = heading; }); else { pos.set(SPAWN.x, SPAWN.z); heading = SPAWN.yaw; cam.yaw = heading; } updateHUD(); }
 
   // ---------- botones ----------
   $('bRun').onclick = () => { run = !run; $('bRun').setAttribute('aria-pressed', run); };
@@ -568,6 +572,53 @@ function boot(saved = {}) {
     saveT -= dt; if (saveT <= 0) { saveT = 1; S.pos = [pos.x, pos.y]; S.yaw = heading; save(); }
     renderer.render(cur.scene, camera);
   }
+  // ---------- conexión con la plataforma (misma dirección en GitHub Pages) ----------
+  const PLAT = {
+    url: '../index.html', ok: false,
+    estado() { try { return JSON.parse(localStorage.getItem('sofos2:state') || 'null'); } catch (e) { return null; } },
+    codigo() { return this.estado()?.codigo || ''; },
+    hechos() { const st = this.estado(); if (!st?.codigo) return null; const r = st.res || {}; return [1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => !!r[k]?.completo).concat(!!r.final?.completo); },
+  };
+  fetch(PLAT.url, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { PLAT.ok = t.includes('codigo_valido') && t.includes('function vMision'); if (PLAT.ok) { sincronizar(false); $('bCode').hidden = false; } }).catch(() => { });
+  function sincronizar(avisar) {
+    const h = PLAT.hechos(); if (!h) { $('bCode').textContent = 'Entrar con código'; return; }
+    $('bCode').textContent = 'Código ' + PLAT.codigo();
+    const antes = S.done.slice(); S.done = h; save(); updateHUD();
+    if (avisar) { const nuevo = h.findIndex((d, k) => d && !antes[k]); if (nuevo >= 0) celebrar(nuevo); }
+  }
+  let mActual = 0, vigia = null;
+  function abrirMision(id) {
+    mActual = id;
+    const fr = $('pframe'), cod = PLAT.codigo();
+    $('ptitle').textContent = id ? `Misión ${id} · ${MISIONES[id].titulo}` : 'Entrar con tu código';
+    fr.src = PLAT.url + (cod && id ? '#mision-' + (id === 10 ? 'final' : id) : '#estudiante');
+    $('plat').hidden = false; modalOpen = true; keys.clear();
+    let pidio = !!cod, visto = false, t0 = Date.now();
+    const objetivo = '#mision-' + (id === 10 ? 'final' : id);
+    clearInterval(vigia);
+    vigia = setInterval(() => {
+      let h = '', doc = null; try { h = fr.contentWindow.location.hash; doc = fr.contentDocument; } catch (e) { }
+      const c = PLAT.codigo();
+      if (!pidio) {
+        if (!c || !doc || doc.querySelector('#lf')) return;           // aún en el formulario de ingreso
+        pidio = true; t0 = Date.now(); $('bCode').textContent = 'Código ' + c;
+        if (!id) { cerrarMision(); return; }
+      }
+      if (!id) return;
+      const enMision = !!(doc && doc.querySelector('#qz, textarea'));
+      if (enMision) visto = true;
+      // la plataforma puede redibujar su mapa justo después de entrar: insistir hasta ver la misión
+      if (!visto && Date.now() - t0 < 10000) { fr.contentWindow.location.hash = h === objetivo ? '#estudiante' : objetivo; return; }
+      const hd = PLAT.hechos();
+      if (hd && hd[id - 1]) $('pok').hidden = false;
+      if (visto && h === '#estudiante') cerrarMision();          // «Volver al mapa» regresa al juego
+    }, 300);
+  }
+  function cerrarMision() { clearInterval(vigia); $('plat').hidden = true; $('pok').hidden = true; $('pframe').src = 'about:blank'; modalOpen = false; sincronizar(true); }
+  $('pclose').onclick = cerrarMision; $('pok').onclick = cerrarMision;
+  $('bCode').onclick = () => { if (PLAT.codigo()) modal(`<p class="eyebrow">Tu sesión</p><h2>Código ${esc(PLAT.codigo())}</h2><p>Tu avance se toma de la plataforma Sofos: las estaciones se marcan cuando superas allí cada misión.</p>`, [{ t: 'Seguir', primary: true }, { t: 'Cambiar de código', fn: () => { closeModal(); try { const st = PLAT.estado() || {}; localStorage.setItem('sofos2:state', JSON.stringify({ codigo: '', res: {}, demo: false })); } catch (e) { } abrirMision(0); } }]); else abrirMision(0); };
+  addEventListener('storage', e => { if (e.key === 'sofos2:state' && $('plat').hidden) sincronizar(true); });
+
   window.__dbg = { goTo, pos, cam, travel, info: () => renderer.info.render, tp: (x, z, yaw) => { pos.set(x, z); heading = yaw; cam.yaw = yaw; cam.cur = cam.dist; }, openMap, complete, S, cur: () => cur };
   const dpr = Math.min(devicePixelRatio, 2); mini.width = mini.clientWidth * dpr || 170; mini.height = mini.clientHeight * dpr || 170;
 

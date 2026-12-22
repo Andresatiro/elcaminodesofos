@@ -57,6 +57,11 @@ legend{font-weight:700;font-size:14px;color:#f7d7ec;margin-bottom:6px}
 #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.95);background:#2b0b22e6;color:#fff;padding:12px 20px;border-radius:14px;font-weight:700;opacity:0;transition:.25s;pointer-events:none;max-width:min(90vw,520px);text-align:center}
 #fade{position:fixed;inset:0;background:#2b0b22;opacity:0;pointer-events:none;transition:opacity .45s;display:grid;place-items:center;z-index:8}
 #fade.on{opacity:1;pointer-events:auto}
+#plat{position:fixed;inset:0;z-index:7;background:#fff;display:flex;flex-direction:column}
+#plat .pbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;background:var(--plum);color:#fff}
+#plat .pbar b{flex:1;font:700 17px Quicksand,sans-serif;min-width:0}
+#plat .pbar .btn{min-height:40px;padding:6px 14px}
+#plat iframe{flex:1;width:100%;border:0;background:#fff}
 #confeti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
 #confeti i{position:absolute;top:-20px;width:10px;height:14px;border-radius:2px;animation:caer linear forwards}
 @keyframes caer{to{transform:translateY(110vh) rotate(720deg)}}
@@ -113,6 +118,7 @@ dt{font-weight:700;color:var(--plum)}dd{margin:0}
   </div>
   <canvas id="mini" aria-label="Mapa: tócalo para ver toda la zona" role="button" tabindex="0"></canvas>
   <div id="tools">
+    <button class="tool" id="bCode" hidden>Entrar con código</button>
     <button class="tool" id="bMap">Mapa</button>
     <button class="tool" id="bRun" aria-pressed="false">Correr</button>
     <button class="tool" id="bSnd" aria-pressed="true">Sonido</button>
@@ -124,6 +130,10 @@ dt{font-weight:700;color:var(--plum)}dd{margin:0}
 <div id="toast" role="status"></div>
 <div id="fade"><p id="fadeMsg"></p></div>
 <div id="confeti" hidden aria-hidden="true"></div>
+<div id="plat" hidden role="dialog" aria-modal="true" aria-labelledby="ptitle">
+  <div class="pbar"><b id="ptitle">Misión</b><button class="btn pri" id="pok" hidden>¡Misión superada! Volver al juego</button><button class="btn" id="pclose">Volver al juego</button></div>
+  <iframe id="pframe" title="Misión en la plataforma Sofos"></iframe>
+</div>
 <div id="modal" hidden role="dialog" aria-modal="true"><div class="card"><div id="mbody"></div><div id="macts"></div></div></div>
 <div id="mapa" hidden role="dialog" aria-modal="true" aria-label="Mapa del centro">
   <div class="card">
