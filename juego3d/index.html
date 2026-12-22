@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>El camino de Sofos · Ibagué 3D</title>
+<meta name="claude:search" content="Juego de exploración en 3D por el centro de una ciudad colombiana, en estilo low-poly. Se crea un avatar y se camina por la calle 10 entre un antiguo panóptico, un parque con concha acústica y un parque con espejo de agua, donde se abren misiones de lectura crítica. Incluye peatones, perros, palomas, sonido ambiente generado, minimapa y mapa completo. Es un prototipo de mundo abierto educativo, similar a un juego de aventura en tercera persona.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Quicksand:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--plum:#5A1745;--vio:#584C9A;--lime:#E8E017;--mist:#F4EEF3;--ink:#22131d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#e7f1f3;color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+[hidden]{display:none!important}
+h1,h2{font-family:Quicksand,system-ui,sans-serif;line-height:1.08;margin:0}
+.btn{min-height:44px;padding:10px 18px;border-radius:999px;border:2px solid var(--plum);background:#fff;color:var(--plum);font-weight:700}
+.btn.pri{background:var(--lime);border-color:var(--lime);color:#2b0b22}
+#loading{position:fixed;inset:0;display:grid;place-items:center;font:700 20px Quicksand,sans-serif;color:var(--plum);background:var(--mist);padding:24px;text-align:center;z-index:9}
+/* pantalla inicial */
+#start{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,440px) 1fr;pointer-events:none}
+#panel{pointer-events:auto;background:var(--plum);color:#fff;padding:22px 24px;display:flex;flex-direction:column;gap:12px;overflow:auto;box-shadow:8px 0 30px #2b0b2244}
+#panel img{width:200px;height:auto}
+#panel h1{font-size:34px;color:#fff}
+#panel p{margin:0;color:#f1dcea}
+fieldset{border:0;margin:0;padding:0}
+legend{font-weight:700;font-size:14px;color:#f7d7ec;margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.opt{min-height:40px;padding:6px 14px;border-radius:999px;border:2px solid #ffffff55;background:transparent;color:#fff;font-weight:700}
+.opt[aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:#2b0b22}
+.sw{width:40px;height:40px;border-radius:50%;border:3px solid #ffffff55;background:var(--c)}
+.sw[aria-pressed=true]{border-color:var(--lime);box-shadow:0 0 0 3px #2b0b22 inset}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;position:sticky;bottom:-22px;background:var(--plum);padding:10px 0 14px}
+.acts .btn{border-color:#fff;color:#fff;background:transparent}
+.acts .btn.pri{background:var(--lime);border-color:var(--lime);color:#2b0b22;flex:1}
+/* interfaz de juego */
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud > *{pointer-events:auto}
+#top{position:absolute;left:12px;top:12px;max-width:min(560px,calc(100% - 210px));background:#ffffffee;border-radius:18px;padding:10px 14px;box-shadow:0 6px 20px #2b0b2226;display:grid;gap:4px}
+#top .t{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font:700 15px Quicksand,sans-serif;color:var(--plum)}
+#top .t img{width:30px;height:auto}
+#obj{font-size:15px;line-height:1.35;color:#2b1a26}
+#chips{display:flex;gap:6px}
+.chip{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:700 14px Quicksand,sans-serif;background:#fff;border:2px solid var(--plum);color:var(--plum)}
+.chip.now{background:var(--lime);border-color:#2b0b22;color:#2b0b22}
+.chip.ok{background:var(--vio);border-color:var(--vio);color:#fff}
+.chip.gate{border-radius:8px}
+#mini{position:absolute;right:12px;top:12px;width:170px;height:170px;border-radius:18px;border:3px solid #fff;box-shadow:0 6px 20px #2b0b2233;background:#a9c48e;cursor:pointer}
+#tools{position:absolute;right:12px;bottom:14px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.tool{min-height:44px;padding:8px 14px;border-radius:999px;border:0;background:#ffffffee;color:var(--plum);font-weight:700;box-shadow:0 4px 14px #2b0b2226}
+.tool[aria-pressed=true]{background:var(--vio);color:#fff}
+#prompt{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);min-height:54px;padding:12px 26px;border-radius:999px;border:3px solid #2b0b22;background:var(--lime);color:#2b0b22;font:700 18px Quicksand,sans-serif;box-shadow:0 8px 24px #2b0b2244;max-width:calc(100% - 180px);animation:pop .3s ease}
+@keyframes pop{from{transform:translateX(-50%) scale(.8);opacity:0}}
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.95);background:#2b0b22e6;color:#fff;padding:12px 20px;border-radius:14px;font-weight:700;opacity:0;transition:.25s;pointer-events:none;max-width:min(90vw,520px);text-align:center}
+#fade{position:fixed;inset:0;background:#2b0b22;opacity:0;pointer-events:none;transition:opacity .45s;display:grid;place-items:center;z-index:8}
+#fade.on{opacity:1;pointer-events:auto}
+#confeti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
+#confeti i{position:absolute;top:-20px;width:10px;height:14px;border-radius:2px;animation:caer linear forwards}
+@keyframes caer{to{transform:translateY(110vh) rotate(720deg)}}
+#fade p{color:#fff;font:700 20px Quicksand,sans-serif}
+#toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#modal,#mapa{position:fixed;inset:0;background:#2b0b2255;display:grid;place-items:center;padding:16px;z-index:5}
+.card{background:#fff;border-radius:22px;max-width:560px;width:100%;max-height:calc(100% - 20px);overflow:auto;padding:22px 24px;box-shadow:0 20px 60px #2b0b2255;border-top:10px solid var(--plum)}
+.card h2{font-size:30px;color:var(--plum);margin:2px 0 10px}
+.card p,.card li{margin:0 0 10px;font-size:17px}
+.card ul{padding-left:20px;margin:0 0 10px}
+.eyebrow{font-weight:700;color:var(--vio);font-size:14px;margin:0!important}
+.note{background:var(--mist);border-left:4px solid var(--vio);padding:10px 12px;border-radius:8px;font-size:15px!important}
+.src{font-size:14px!important;color:#6b5a66}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 12px;font-size:16px}
+dt{font-weight:700;color:var(--plum)}dd{margin:0}
+#macts{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+#mapa .card{max-width:1100px;height:min(86vh,680px);display:flex;flex-direction:column;gap:10px;padding:16px}
+#mapa .hd{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#mapa h2{font-size:24px;margin:0}
+#big{flex:1;width:100%;border-radius:14px;cursor:crosshair;background:#a9c48e}
+#mapa small{color:#6b5a66}
+@media (max-width:760px){
+  #start{grid-template-columns:1fr;grid-template-rows:38vh 1fr}
+  #panel{grid-row:2;padding:16px 16px 0;border-radius:22px 22px 0 0}
+  #panel img{width:150px}#panel h1{font-size:26px}
+  #mini{width:112px;height:112px;border-radius:14px}
+  #top{max-width:calc(100% - 140px);padding:8px 10px}#obj{font-size:13px}
+  .chip{width:26px;height:26px;font-size:12px}
+  #tools .tool{padding:8px 12px;font-size:14px}
+  #prompt{font-size:16px;bottom:16px;max-width:calc(100% - 140px);left:calc(50% - 50px)}
+}
+@media (prefers-reduced-motion:reduce){#prompt{animation:none}#toast{transition:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="loading">Cargando el centro de Ibagué…</div>
+<canvas id="c" tabindex="0" aria-label="Vista 3D del centro de Ibagué"></canvas>
+
+<div id="start" hidden>
+  <section id="panel" aria-label="Crea tu avatar">
+    <img src="img/logo_h_dark.png" alt="El camino de Sofos">
+    <h1>Crea tu lector</h1>
+    <p>Territorio 1 · <b>La línea</b>. Recorre la calle 10 de Ibagué, del Panóptico al Parque de la Música, y abre las tres primeras misiones.</p>
+    <div id="opts"></div>
+    <div class="acts"><button class="btn" id="rand">Al azar</button><button class="btn pri" id="go">Empezar el recorrido</button></div>
+  </section>
+</div>
+
+<div id="hud" hidden>
+  <div id="top">
+    <div class="t"><img src="img/owl_purple.png" alt=""><span id="tname">Territorio 1 · La línea</span><span id="chips"></span></div>
+    <div id="obj" aria-live="polite"></div>
+  </div>
+  <canvas id="mini" aria-label="Mapa: tócalo para ver toda la zona" role="button" tabindex="0"></canvas>
+  <div id="tools">
+    <button class="tool" id="bMap">Mapa</button>
+    <button class="tool" id="bRun" aria-pressed="false">Correr</button>
+    <button class="tool" id="bSnd" aria-pressed="true">Sonido</button>
+    <button class="tool" id="bHelp">Ayuda</button>
+  </div>
+  <button id="prompt" hidden></button>
+</div>
+
+<div id="toast" role="status"></div>
+<div id="fade"><p id="fadeMsg"></p></div>
+<div id="confeti" hidden aria-hidden="true"></div>
+<div id="modal" hidden role="dialog" aria-modal="true"><div class="card"><div id="mbody"></div><div id="macts"></div></div></div>
+<div id="mapa" hidden role="dialog" aria-modal="true" aria-label="Mapa del centro">
+  <div class="card">
+    <div class="hd"><h2 id="mtitle">Centro de Ibagué · calle 10</h2><button class="btn" id="mclose">Cerrar</button></div>
+    <canvas id="big"></canvas>
+    <small id="mnote"></small>
+  </div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
