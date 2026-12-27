@@ -1,6 +1,6 @@
 // Terreno de corredor: una vía (o sendero) que sube entre montañas. Lo usan el cañón y el páramo.
 import * as THREE from 'three';
-import { makeGrid } from './mundo.js';
+import { makeGrid } from './mundo.js?v=12';
 
 export function crearCorredor({ bounds, ctrl, elev, profile, LS = 2, NS = 1800, win = 320 }) {
   const elevAtX = x => {

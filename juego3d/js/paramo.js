@@ -3,8 +3,8 @@
 // el páramo de los Cuatromiles con sus frailejones, el superpáramo (arenales) y el glaciar.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { crearCorredor } from './corredor.js';
-import { useGrid, solid, solidCircle, openCircle, isWalk, rnd, rr, pick, canvasTex, Builder, col, texShop, nearFade, fondoCielo } from './mundo.js';
+import { crearCorredor } from './corredor.js?v=12';
+import { useGrid, solid, solidCircle, openCircle, isWalk, rnd, rr, pick, canvasTex, Builder, col, texShop, nearFade, fondoCielo } from './mundo.js?v=12';
 
 export const PB = { x0: -70, x1: 820, z0: -260, z1: 260 };
 const CTRL = [[-70, 0], [-25, 0], [15, 20], [45, -10], [80, 22], [110, -12], [145, 18], [180, -15], [215, 15], [250, -5], [290, 0], [330, 10], [380, -20], [430, 15], [480, -10], [530, 20], [580, 5], [630, -15], [680, 0], [720, 5], [760, 5], [820, 5]];
@@ -47,6 +47,7 @@ export const GATES3 = { back: { x: at(iBack, 0)[0], z: at(iBack, 0)[1] } };
 export const SPAWN3 = (() => { const i = idxAtX(-38); const [x, z] = at(i, .8); return { x, z, yaw: angAt(i) }; })();
 export const LABELS3 = [], PLAQUES3 = [], SPOTS3 = [], HERD3 = [], BIRDS3 = [], MAP3 = { labels: [] };
 export const CUMBRE = { x: 1010, y: 120, z: 10 };
+export const STREAM_S = streamS;
 export const streamDist = (x, z) => { const L = locate(x, z); return L.e !== undefined && K.R.x[L.i] < 300 ? Math.abs(L.s - streamS) : null; };
 
 export function buildParamo(scene, quality) {

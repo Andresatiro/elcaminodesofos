@@ -903,12 +903,12 @@ function vDocente(){
     return;
   }
   app.innerHTML=`<div class="wrap page"><div class="page-head"><div class="eyebrow">Área docente</div><h1>Seguimiento y misiones</h1></div>
-    <div class="row" style="justify-content:space-between"><div class="tabs" role="tablist">${[["panel","Panel del grupo"],["codigos","Códigos"],["posturas","Posturas"],["editor","Editor de misiones"],["materiales","Materiales"],["guia","Guía de las sesiones"]].map(([k,t])=>`<button role="tab" data-t="${k}" aria-selected="${dtab===k}">${t}</button>`).join("")}</div>
+    <div class="row" style="justify-content:space-between"><div class="tabs" role="tablist">${[["panel","Panel del grupo"],["bitacoras","Bitácoras 3D"],["codigos","Códigos"],["posturas","Posturas"],["editor","Editor de misiones"],["materiales","Materiales"],["guia","Guía de las sesiones"]].map(([k,t])=>`<button role="tab" data-t="${k}" aria-selected="${dtab===k}">${t}</button>`).join("")}</div>
     <button class="btn alt small" id="lo">Cerrar sesión</button></div>
     <div id="dz"></div></div>`;
   app.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{dtab=b.dataset.t;vDocente()});
   $("#lo").onclick=async()=>{await sb.auth.signOut();teacher=null;vDocente()};
-  ({panel:panel,codigos:codigos,posturas:posturas,editor:editor,materiales:matDocente,guia:guia})[dtab]();
+  ({panel:panel,bitacoras:bitacoras,codigos:codigos,posturas:posturas,editor:editor,materiales:matDocente,guia:guia})[dtab]();
 }
 const fecha=t=>new Date(t).toLocaleString("es-CO",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 const csvCell=v=>`"${String(v??"").replace(/"/g,'""')}"`;
@@ -948,6 +948,29 @@ async function panel(){
   $("#gsel").onchange=ev=>{pGrupo=ev.target.value;panel()};
   $("#rf").onclick=panel;
   $("#csv").onclick=()=>{const g=new Set(est.map(x=>x.codigo));descargar("sofos-resultados.csv",[["codigo","sesion","porcentaje","ruta","intento","fecha"],...r.data.filter(x=>g.has(x.codigo)).map(x=>[x.codigo,x.sesion,x.pct,x.ruta,x.intentos,x.creado])])};
+}
+
+// Bitácoras del juego 3D: retos, insignias y colecciones registrados desde «Explorar en 3D»
+const RETOS3D=[["panoptico","El caso del Panóptico",1],["semaforo","El semáforo de la calle 10",1],["voceador","El voceador de la plaza",1],["sendero","El sendero de las razones",2],["cartelera","La cartelera de Villa Restrepo",2],["puente","El puente de las falacias",2],["refugio","El acertijo del refugio",3],["eco","El eco de la montaña",3],["ensayo","El ensayo que se llevó el viento",3]];
+async function bitacoras(){
+  $("#dz").innerHTML=`<p class="muted">Cargando bitácoras…</p>`;
+  const [e,r]=await Promise.all([sb.from("estudiantes").select("codigo,grupo").order("codigo"),sb.from("retos_registro").select("codigo,reto,tipo,nivel,ayudas,errores,semillas,datos,creado").order("creado")]);
+  if(e.error||r.error){const m=(e.error||r.error).message||"";$("#dz").innerHTML=`<div class="notice"><p><b>El registro de retos todavía no está activado.</b></p><p class="small">Para activarlo, ejecuta una sola vez el archivo <code>sql/retos_registro.sql</code> del repositorio en el editor SQL de Supabase. Detalle: ${esc(m)}</p></div>`;return}
+  const est=e.data.filter(x=>!pGrupo||x.grupo===pGrupo),grupos=[...new Set(e.data.map(x=>x.grupo).filter(Boolean))].sort();
+  const res={},comp={};r.data.forEach(x=>{if(x.tipo==="resumen")res[x.codigo]=x;else((comp[x.codigo]=comp[x.codigo]||{})[x.reto]=comp[x.codigo][x.reto]||[]).push(x)});
+  const filas=est.map(x=>{const R=res[x.codigo],d=R&&R.datos||{},C=comp[x.codigo]||{};const hechos=RETOS3D.filter(([id])=>C[id]&&C[id].length).length;
+    const an=Object.values(d.anagramas||{}).reduce((a,b)=>a+b,0);return {cod:x.codigo,hechos,sem:R?R.semillas:null,ins:(d.insignias||[]).length,an,aves:d.aves||0,max:d.maximas||0,ult:R?R.creado:null,C}});
+  const celda=(L)=>{if(!L||!L.length)return `<td class="muted">—</td>`;const u=L[0];return `<td><span class="pill ${u.nivel>=2?"deep":"ok"}">nivel ${u.nivel??1}</span><span class="small muted"> ${u.ayudas??0} ayudas · ${u.errores??0} errores${L.length>1?` · ${L.length} veces`:""}</span></td>`};
+  const conDatos=filas.filter(f=>f.ult||f.hechos);
+  $("#dz").innerHTML=`<div class="row" style="justify-content:space-between"><div class="row"><label for="gsel"><b>Grupo</b></label><select id="gsel" style="width:auto"><option value="">Todos</option>${grupos.map(g=>`<option ${g===pGrupo?"selected":""}>${esc(g)}</option>`).join("")}</select></div>
+     <div class="row"><button class="btn alt small" id="rf">Actualizar</button><button class="btn alt small" id="csv">Descargar retos (CSV)</button></div></div>
+   <p class="small muted">Los retos del juego 3D no cambian las notas de las misiones: muestran exploración, persistencia y uso de ayudas. El nivel 2 se activa cuando el estudiante resuelve sin errores la primera parte del reto.</p>
+   ${!conDatos.length?`<p class="notice">Todavía no hay bitácoras registradas para este grupo. Se llenan cuando los estudiantes juegan en «Explorar en 3D» con su código.</p>`:""}
+   <div class="stats"><div class="stat"><b>${conDatos.length}</b><span>Estudiantes con bitácora</span></div><div class="stat"><b>${filas.reduce((a,f)=>a+f.hechos,0)}</b><span>Retos superados en el grupo</span></div><div class="stat"><b>${RETOS3D.map(([id])=>filas.filter(f=>f.C[id]&&f.C[id].length).length).join(" · ")}</b><span>Estudiantes por reto (1 a 9)</span></div></div>
+   <div class="tablewrap"><table><thead><tr><th>Código</th><th>Retos</th><th>Semillas</th><th>Insignias</th><th>Anagramas · aves · máximas</th><th>Última actividad</th></tr></thead><tbody>${filas.map(f=>`<tr><td>${f.hechos?`<button class="btn alt small" data-br="${esc(f.cod)}" aria-expanded="false">${esc(f.cod)}</button>`:esc(f.cod)}</td><td>${f.hechos} / 9</td><td>${f.sem??"—"}</td><td>${f.ins}</td><td>${f.an} · ${f.aves} · ${f.max}</td><td>${f.ult?fecha(f.ult):"—"}</td></tr><tr data-brow="${esc(f.cod)}" hidden><td colspan="6"><table><tbody>${RETOS3D.map(([id,n,t])=>`<tr><td class="small">T${t} · ${esc(n)}</td>${celda(f.C[id])}</tr>`).join("")}</tbody></table></td></tr>`).join("")}</tbody></table></div>`;
+  app.querySelectorAll("[data-br]").forEach(b=>b.onclick=()=>{const row=app.querySelector(`[data-brow="${b.dataset.br}"]`);row.hidden=!row.hidden;b.setAttribute("aria-expanded",String(!row.hidden))});
+  $("#gsel").onchange=ev=>{pGrupo=ev.target.value;bitacoras()};$("#rf").onclick=bitacoras;
+  $("#csv").onclick=()=>{const g=new Set(est.map(x=>x.codigo));descargar("sofos-retos-3d.csv",[["codigo","reto","tipo","nivel","ayudas","errores","semillas","fecha"],...r.data.filter(x=>g.has(x.codigo)&&x.tipo==="completado").map(x=>[x.codigo,x.reto,x.tipo,x.nivel,x.ayudas,x.errores,x.semillas,x.creado])])};
 }
 async function codigos(){
   $("#dz").innerHTML=`<p class="muted">Cargando códigos…</p>`;

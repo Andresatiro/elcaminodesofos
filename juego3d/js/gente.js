@@ -1,78 +1,151 @@
 // Personajes (avatar y peatones) y animales del centro.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { NPC_LOOPS, PARK_SPOTS, PIGEON_SPOTS, isWalk, groundY, rnd, rr, pick } from './mundo.js';
+import { NPC_LOOPS, PARK_SPOTS, PIGEON_SPOTS, isWalk, groundY, rnd, rr, pick } from './mundo.js?v=12';
 
 export const OPCIONES = {
   figura: [['hombre', 'Hombre'], ['mujer', 'Mujer']],
-  piel: ['#f1c9a5', '#d9a77c', '#b98257', '#8d5a3b', '#5e3a26'],
-  pelo: [['corto', 'Corto'], ['largo', 'Largo'], ['cola', 'Cola'], ['rizado', 'Rizado'], ['rapado', 'Rapado']],
-  colorPelo: ['#1d1512', '#4a2e1f', '#8a5a2b', '#c9a061', '#7a2f1e'],
+  piel: ['#f6d5b8', '#f1c9a5', '#d9a77c', '#b98257', '#8d5a3b', '#5e3a26'],
+  pelo: [['corto', 'Corto'], ['largo', 'Largo'], ['cola', 'Cola'], ['trenzas', 'Trenzas'], ['mono', 'Moño'], ['rizado', 'Rizado'], ['rapado', 'Rapado']],
+  colorPelo: ['#1d1512', '#4a2e1f', '#8a5a2b', '#c9a061', '#7a2f1e', '#8e8e8e'],
   camiseta: ['#5A1745', '#584C9A', '#E8E017', '#e4572e', '#2a9d8f', '#ffffff', '#1d3557', '#f4a261'],
+  estampado: [['ninguno', 'Liso'], ['montana', 'Nevado'], ['sol', 'Sol'], ['buho', 'Búho'], ['nota', 'Nota musical'], ['rio', 'Río'], ['frailejon', 'Frailejón']],
   pantalon: [['jean', 'Jean'], ['negro', 'Negro'], ['caqui', 'Caqui'], ['falda', 'Falda']],
-  extra: [['ninguno', 'Nada'], ['gorra', 'Gorra'], ['morral', 'Morral'], ['gafas', 'Gafas']],
+  zapatos: ['#2b2b2b', '#f4f1ea', '#c0392b', '#584C9A', '#8a5a2b'],
+  cabeza: [['ninguno', 'Nada'], ['gorra', 'Gorra'], ['sombrero', 'Sombrero', 'sombrero'], ['gorro', 'Gorro de lana', 'gorro']],
+  cara: [['ninguna', 'Nada'], ['gafas', 'Gafas de sol'], ['lector', 'Gafas de lector', 'lector']],
+  espalda: [['ninguno', 'Nada'], ['morral', 'Morral'], ['ruana', 'Ruana', 'ruana']],
 };
 const PANT = { jean: '#355c8a', negro: '#26272b', caqui: '#b59d73', falda: '#3b3f6b' };
 const mats = new Map();
 const mat = c => { if (!mats.has(c)) mats.set(c, new THREE.MeshLambertMaterial({ color: c })); return mats.get(c); };
 
+// compatibilidad con avatares guardados antes de los nuevos accesorios
+export function normalizarAvatar(o) {
+  const a = Object.assign({ estampado: 'ninguno', zapatos: '#2b2b2b', cabeza: 'ninguno', cara: 'ninguna', espalda: 'ninguno' }, o);
+  if (o.extra && !o.cabeza && !o.cara && !o.espalda) { if (o.extra === 'gorra') a.cabeza = 'gorra'; if (o.extra === 'gafas') a.cara = 'gafas'; if (o.extra === 'morral') a.espalda = 'morral'; }
+  delete a.extra;
+  return a;
+}
+
 export function avatarAleatorio() {
   const figura = rnd() < .5 ? 'hombre' : 'mujer';
   return {
-    figura, piel: pick(OPCIONES.piel), colorPelo: pick(OPCIONES.colorPelo),
-    pelo: figura === 'mujer' ? pick(['largo', 'cola', 'rizado', 'corto']) : pick(['corto', 'rapado', 'rizado', 'corto']),
+    figura, piel: pick(OPCIONES.piel), colorPelo: pick(OPCIONES.colorPelo.slice(0, 5)),
+    pelo: figura === 'mujer' ? pick(['largo', 'cola', 'rizado', 'corto', 'trenzas', 'mono']) : pick(['corto', 'rapado', 'rizado', 'corto']),
     camiseta: pick(['#c0392b', '#2e86ab', '#f6f5f0', '#3d5a40', '#e9c46a', '#6d597a', '#264653', '#e76f51', '#8d99ae']),
     pantalon: figura === 'mujer' && rnd() < .35 ? 'falda' : pick(['jean', 'jean', 'negro', 'caqui']),
-    extra: pick(['ninguno', 'ninguno', 'ninguno', 'gorra', 'morral']),
+    estampado: 'ninguno', zapatos: pick(['#2b2b2b', '#2b2b2b', '#f4f1ea', '#8a5a2b']),
+    cabeza: pick(['ninguno', 'ninguno', 'ninguno', 'gorra', 'sombrero']), cara: rnd() < .12 ? 'gafas' : 'ninguna', espalda: rnd() < .25 ? 'morral' : 'ninguno',
   };
 }
 
-// Construye una persona articulada (≈1,7 m). Devuelve {root, parts}.
-export function persona(o) {
+// estampados vectoriales simples para la camiseta
+const printCache = new Map();
+function estampado(tipo, fondo) {
+  const k = tipo + fondo; if (printCache.has(k)) return printCache.get(k);
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const claro = new THREE.Color(fondo).getHSL({}).l > .6, ink = claro ? '#3b0f2e' : '#fdf7e8', acc = claro ? '#584C9A' : '#E8E017';
+  g.lineWidth = 7; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = ink; g.fillStyle = ink;
+  if (tipo === 'montana') { g.beginPath(); g.moveTo(10, 104); g.lineTo(64, 22); g.lineTo(118, 104); g.closePath(); g.fill(); g.fillStyle = fondo === '#ffffff' ? '#cfd8e3' : '#ffffff'; g.beginPath(); g.moveTo(64, 22); g.lineTo(80, 46); g.lineTo(70, 42); g.lineTo(62, 50); g.lineTo(55, 42); g.lineTo(48, 46); g.closePath(); g.fill(); g.fillStyle = acc; g.beginPath(); g.arc(100, 28, 12, 0, 7); g.fill(); }
+  if (tipo === 'sol') { g.fillStyle = acc; g.beginPath(); g.arc(64, 64, 24, 0, 7); g.fill(); g.strokeStyle = acc; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; g.beginPath(); g.moveTo(64 + Math.cos(a) * 34, 64 + Math.sin(a) * 34); g.lineTo(64 + Math.cos(a) * 52, 64 + Math.sin(a) * 52); g.stroke(); } }
+  if (tipo === 'buho') { g.beginPath(); g.moveTo(30, 40); g.lineTo(40, 18); g.lineTo(54, 34); g.lineTo(74, 34); g.lineTo(88, 18); g.lineTo(98, 40); g.quadraticCurveTo(110, 110, 64, 112); g.quadraticCurveTo(18, 110, 30, 40); g.stroke(); g.fillStyle = acc; for (const x of [48, 80]) { g.beginPath(); g.arc(x, 60, 13, 0, 7); g.fill(); } g.fillStyle = ink; for (const x of [48, 80]) { g.beginPath(); g.arc(x, 60, 5, 0, 7); g.fill(); } g.beginPath(); g.moveTo(58, 76); g.lineTo(70, 76); g.lineTo(64, 86); g.fill(); }
+  if (tipo === 'nota') { g.beginPath(); g.ellipse(44, 94, 18, 13, -.4, 0, 7); g.fill(); g.beginPath(); g.ellipse(92, 82, 18, 13, -.4, 0, 7); g.fill(); g.fillRect(56, 26, 8, 70); g.fillRect(104, 14, 8, 70); g.beginPath(); g.moveTo(56, 26); g.lineTo(112, 14); g.lineTo(112, 32); g.lineTo(56, 44); g.fill(); }
+  if (tipo === 'rio') { g.strokeStyle = acc; for (let k = 0; k < 3; k++) { g.beginPath(); for (let x = 12; x <= 116; x += 4) { const y = 40 + k * 24 + Math.sin(x / 12 + k) * 8; x === 12 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke(); } }
+  if (tipo === 'frailejon') { g.fillRect(58, 70, 12, 46); g.strokeStyle = acc; for (let i = 0; i < 9; i++) { const a = -Math.PI + .2 + i / 8 * (Math.PI - .4); g.beginPath(); g.moveTo(64, 66); g.lineTo(64 + Math.cos(a) * 46, 66 + Math.sin(a) * 40); g.stroke(); } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; printCache.set(k, t); return t;
+}
+const rayas = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d'); const cols = ['#7a2f1e', '#c9a061', '#3b0f2e', '#e9dcc0', '#2a5a7a', '#c9a061', '#7a2f1e', '#3b0f2e']; cols.forEach((cc, i) => { g.fillStyle = cc; g.fillRect(0, i * 8, 64, 8); }); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+
+// Construye una persona articulada (≈1,7 m), con formas redondeadas. Devuelve {root, body, parts, head}.
+export function persona(o0) {
+  const o = normalizarAvatar(o0);
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
   const m = o.figura === 'mujer';
-  const skin = mat(o.piel), shirt = mat(o.camiseta), pant = mat(PANT[o.pantalon] || '#355c8a'), hair = mat(o.colorPelo), shoe = mat('#2b2b2b');
+  const skin = mat(o.piel), shirt = mat(o.camiseta), pant = mat(PANT[o.pantalon] || '#355c8a'), hair = mat(o.colorPelo), shoe = mat(o.zapatos);
   const P = {};
-  // piernas con pivote en la cadera
+  // piernas con pivote en la cadera: muslo, pierna y zapato redondeado
   for (const side of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(side * .1, .82, 0);
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(.095, .58, 3, 8), o.pantalon === 'falda' ? skin : pant); leg.position.y = -.38; hip.add(leg);
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(.13, .09, .26), shoe); foot.position.set(0, -.78, .05); hip.add(foot);
+    const legMat = o.pantalon === 'falda' ? skin : pant;
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(.1, .3, 4, 12), legMat); thigh.position.y = -.2; hip.add(thigh);
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(.085, .3, 4, 12), legMat); shin.position.y = -.52; hip.add(shin);
+    const foot = new THREE.Mesh(new THREE.CapsuleGeometry(.07, .14, 4, 10), shoe); foot.rotation.x = Math.PI / 2; foot.scale.set(1.05, 1, .75); foot.position.set(0, -.77, .05); hip.add(foot);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(.13, .025, .27), mat('#f1ece2')); sole.position.set(0, -.815, .05); hip.add(sole);
     body.add(hip); P[side < 0 ? 'legL' : 'legR'] = hip;
   }
-  if (o.pantalon === 'falda') { const sk = new THREE.Mesh(new THREE.CylinderGeometry(.2, .3, .42, 10), pant); sk.position.y = .82; body.add(sk); }
-  else { const hipM = new THREE.Mesh(new THREE.CylinderGeometry(.19, .2, .2, 10), pant); hipM.position.y = .86; body.add(hipM); }
+  if (o.pantalon === 'falda') { const sk = new THREE.Mesh(new THREE.CylinderGeometry(.19, .3, .44, 16), pant); sk.position.y = .82; body.add(sk); }
+  else { const hipM = new THREE.Mesh(new THREE.SphereGeometry(.205, 16, 10), pant); hipM.scale.set(1, .6, .78); hipM.position.y = .88; body.add(hipM); }
   // torso
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(m ? .17 : .19, .44, 4, 10), shirt);
-  torso.position.y = 1.18; torso.scale.set(m ? 1 : 1.08, 1, .72); body.add(torso);
-  // brazos con pivote en el hombro
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(m ? .17 : .19, .42, 6, 16), shirt);
+  torso.position.y = 1.19; torso.scale.set(m ? 1 : 1.08, 1, .74); body.add(torso);
+  if (o.estampado && o.estampado !== 'ninguno') {
+    const dec = new THREE.Mesh(new THREE.PlaneGeometry(.21, .21), new THREE.MeshLambertMaterial({ map: estampado(o.estampado, o.camiseta), transparent: true, alphaTest: .1 }));
+    dec.position.set(0, 1.24, (m ? .17 : .19) * .74 + .006); body.add(dec);
+  }
+  // brazos: manga, antebrazo y mano
   for (const side of [-1, 1]) {
-    const sh = new THREE.Group(); sh.position.set(side * (m ? .22 : .25), 1.42, 0);
-    const sleeve = new THREE.Mesh(new THREE.SphereGeometry(.085, 8, 6), shirt); sh.add(sleeve);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(.055, .46, 3, 6), skin); arm.position.y = -.28; sh.add(arm);
-    sh.rotation.z = side * .08;
+    const sh = new THREE.Group(); sh.position.set(side * (m ? .225 : .255), 1.42, 0);
+    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(.075, .14, 4, 12), shirt); sleeve.position.y = -.08; sh.add(sleeve);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(.056, .32, 4, 10), skin); arm.position.y = -.32; sh.add(arm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(.062, 12, 10), skin); hand.scale.set(.9, 1.15, .8); hand.position.y = -.55; sh.add(hand);
+    sh.rotation.z = side * .07;
     body.add(sh); P[side < 0 ? 'armL' : 'armR'] = sh;
   }
-  // cabeza
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(.06, .07, .1, 8), skin); neck.position.y = 1.53; body.add(neck);
-  const head = new THREE.Group(); head.position.y = 1.67; body.add(head);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(.15, 14, 12), skin); skull.scale.set(.95, 1.05, 1); head.add(skull);
-  const eyeM = mat('#1b1b1b');
-  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.022, 6, 6), eyeM); e.position.set(s * .055, .02, .135); head.add(e); }
+  // cabeza con rasgos
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(.058, .068, .1, 12), skin); neck.position.y = 1.53; body.add(neck);
+  const head = new THREE.Group(); head.position.y = 1.68; body.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(.15, 24, 18), skin); skull.scale.set(.95, 1.06, 1); head.add(skull);
+  for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.SphereGeometry(.035, 10, 8), skin); ear.scale.set(.6, 1, .8); ear.position.set(s * .143, 0, 0); head.add(ear); }
+  const white = mat('#fbfbf7'), eyeM = mat('#1b1b1b'), brow = mat(o.colorPelo === '#8e8e8e' ? '#6a6a6a' : o.colorPelo);
+  for (const s of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(.026, 10, 8), white); w.scale.set(1, 1.1, .5); w.position.set(s * .055, .02, .133); head.add(w);
+    const e = new THREE.Mesh(new THREE.SphereGeometry(.016, 8, 8), eyeM); e.position.set(s * .055, .018, .145); head.add(e);
+    const b = new THREE.Mesh(new THREE.CapsuleGeometry(.008, .04, 2, 6), brow); b.rotation.z = Math.PI / 2 + s * .12; b.position.set(s * .056, .062, .136); head.add(b);
+  }
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(.02, 8, 6), skin); nose.scale.set(1, 1, 1.3); nose.position.set(0, -.012, .152); head.add(nose);
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(.03, .007, 4, 12, Math.PI), mat('#7a3b3b')); mouth.rotation.z = Math.PI; mouth.position.set(0, -.055, .138); head.add(mouth);
   // peinado
-  const cap = (r = .162, th = Math.PI * .55) => { const h = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10, 0, Math.PI * 2, 0, th), hair); h.rotation.x = -.25; h.position.set(0, .02, -.015); return h; };
+  const cap = (r = .162, th = Math.PI * .55) => { const h = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, th), hair); h.rotation.x = -.25; h.position.set(0, .02, -.015); return h; };
   if (o.pelo === 'corto') head.add(cap());
   if (o.pelo === 'rapado') head.add(cap(.155, Math.PI * .42));
-  if (o.pelo === 'largo') { head.add(cap(.165, Math.PI * .6)); const back = new THREE.Mesh(new THREE.BoxGeometry(.3, .38, .1), hair); back.position.set(0, -.12, -.11); head.add(back); }
-  if (o.pelo === 'cola') { head.add(cap(.165, Math.PI * .58)); const t = new THREE.Mesh(new THREE.CapsuleGeometry(.05, .22, 3, 6), hair); t.position.set(0, -.04, -.2); t.rotation.x = .5; head.add(t); }
-  if (o.pelo === 'rizado') { const g = []; for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, y = rr(.02, .12); g.push(new THREE.SphereGeometry(.07, 6, 5).translate(Math.cos(a) * .13, y, Math.sin(a) * .12 - .02)); } g.push(new THREE.SphereGeometry(.15, 10, 8).translate(0, .08, -.02)); head.add(new THREE.Mesh(mergeGeometries(g), hair)); }
-  // accesorios
-  if (o.extra === 'gorra') { const c = new THREE.Mesh(new THREE.SphereGeometry(.168, 12, 8, 0, Math.PI * 2, 0, Math.PI * .5), mat('#5A1745')); c.position.y = .03; head.add(c); const v = new THREE.Mesh(new THREE.BoxGeometry(.22, .02, .14), mat('#5A1745')); v.position.set(0, .05, .17); head.add(v); }
-  if (o.extra === 'gafas') { const gl = new THREE.Mesh(new THREE.BoxGeometry(.24, .05, .02), mat('#111111')); gl.position.set(0, .025, .145); head.add(gl); }
-  if (o.extra === 'morral') { const bp = new THREE.Mesh(new THREE.BoxGeometry(.3, .38, .16), mat('#584C9A')); bp.position.set(0, 1.22, -.2); body.add(bp); }
+  if (o.pelo === 'largo') { head.add(cap(.165, Math.PI * .6)); const back = new THREE.Mesh(new THREE.CapsuleGeometry(.13, .2, 4, 12), hair); back.scale.set(1.05, 1, .45); back.position.set(0, -.12, -.1); head.add(back); }
+  if (o.pelo === 'cola') { head.add(cap(.165, Math.PI * .58)); const t = new THREE.Mesh(new THREE.CapsuleGeometry(.05, .22, 4, 8), hair); t.position.set(0, -.04, -.2); t.rotation.x = .5; head.add(t); }
+  if (o.pelo === 'trenzas') { head.add(cap(.165, Math.PI * .58)); for (const s of [-1, 1]) { const g = []; for (let k = 0; k < 5; k++) g.push(new THREE.SphereGeometry(.042 - k * .003, 8, 6).translate(0, -k * .07, 0)); const tr = new THREE.Mesh(mergeGeometries(g), hair); tr.position.set(s * .11, -.08, -.06); head.add(tr); } }
+  if (o.pelo === 'mono') { head.add(cap(.165, Math.PI * .56)); const bun = new THREE.Mesh(new THREE.SphereGeometry(.075, 12, 10), hair); bun.position.set(0, .13, -.1); head.add(bun); }
+  if (o.pelo === 'rizado') { const g = []; for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2, y = rr(.02, .12); g.push(new THREE.SphereGeometry(.07, 8, 6).translate(Math.cos(a) * .13, y, Math.sin(a) * .12 - .02)); } g.push(new THREE.SphereGeometry(.15, 12, 10).translate(0, .08, -.02)); head.add(new THREE.Mesh(mergeGeometries(g), hair)); }
+  // accesorios de cabeza
+  if (o.cabeza === 'gorra') { const c = new THREE.Mesh(new THREE.SphereGeometry(.168, 16, 8, 0, Math.PI * 2, 0, Math.PI * .5), mat('#5A1745')); c.position.y = .03; head.add(c); const v = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .02, 16, 1, false, -Math.PI / 2, Math.PI), mat('#5A1745')); v.position.set(0, .05, .12); head.add(v); }
+  if (o.cabeza === 'sombrero') { const straw = mat('#d9c08a'); const brim = new THREE.Mesh(new THREE.CylinderGeometry(.29, .29, .018, 24), straw); brim.position.y = .08; head.add(brim); const crown = new THREE.Mesh(new THREE.CylinderGeometry(.13, .15, .13, 20), straw); crown.position.y = .15; head.add(crown); const band = new THREE.Mesh(new THREE.CylinderGeometry(.152, .152, .03, 20), mat('#3b0f2e')); band.position.y = .1; head.add(band); }
+  if (o.cabeza === 'gorro') { const c = new THREE.Mesh(new THREE.SphereGeometry(.17, 16, 10, 0, Math.PI * 2, 0, Math.PI * .55), mat('#c0392b')); c.position.y = .03; head.add(c); const bd = new THREE.Mesh(new THREE.TorusGeometry(.15, .025, 6, 20), mat('#f4f1ea')); bd.rotation.x = Math.PI / 2; bd.position.y = .03; head.add(bd); const pom = new THREE.Mesh(new THREE.SphereGeometry(.05, 10, 8), mat('#f4f1ea')); pom.position.y = .2; head.add(pom); }
+  // accesorios de cara
+  if (o.cara === 'gafas') { const gl = new THREE.Mesh(new THREE.BoxGeometry(.25, .05, .02), mat('#111111')); gl.position.set(0, .025, .148); head.add(gl); }
+  if (o.cara === 'lector') { const fr = mat('#5A1745'); for (const s of [-1, 1]) { const r = new THREE.Mesh(new THREE.TorusGeometry(.034, .007, 6, 18), fr); r.position.set(s * .056, .02, .152); head.add(r); } const br = new THREE.Mesh(new THREE.BoxGeometry(.04, .008, .008), fr); br.position.set(0, .03, .155); head.add(br); }
+  // espalda y abrigo
+  if (o.espalda === 'morral') { const bp = new THREE.Mesh(new THREE.CapsuleGeometry(.13, .16, 4, 10), mat('#584C9A')); bp.scale.set(1.1, 1, .6); bp.position.set(0, 1.22, -.2); body.add(bp); }
+  if (o.espalda === 'ruana') { const ru = new THREE.Mesh(new THREE.CylinderGeometry(.24, .42, .5, 16, 1, true), new THREE.MeshLambertMaterial({ map: rayas, side: THREE.DoubleSide })); ru.scale.set(1, 1, .72); ru.position.y = 1.22; body.add(ru); const top = new THREE.Mesh(new THREE.CylinderGeometry(.075, .24, .06, 16, 1, true), ru.material); top.scale.set(1, 1, .72); top.position.y = 1.5; body.add(top); }
   root.traverse(c => { if (c.isMesh) c.castShadow = true; });
-  return { root, body, parts: P, head };
+  return { root, body, parts: P, head, o };
+}
+
+// monturas que se compran en la tienda
+export function montura(tipo) {
+  const g = new THREE.Group();
+  if (tipo === 'bici') {
+    const wheel = new THREE.TorusGeometry(.33, .04, 6, 20);
+    for (const z of [-.55, .55]) { const w = new THREE.Mesh(wheel, mat('#1b1b1b')); w.rotation.y = Math.PI / 2; w.position.set(0, .35, z); g.add(w); }
+    const fm = mat('#584C9A');
+    const f1 = new THREE.Mesh(new THREE.BoxGeometry(.05, .05, 1.0), fm); f1.position.set(0, .62, 0); f1.rotation.x = .15; g.add(f1);
+    const f2 = new THREE.Mesh(new THREE.BoxGeometry(.05, .55, .05), fm); f2.position.set(0, .62, -.2); f2.rotation.x = -.3; g.add(f2);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(.45, .04, .04), mat('#1b1b1b')); bar.position.set(0, 1.0, .5); g.add(bar);
+  }
+  if (tipo === 'patineta') {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(.24, .03, .82), mat('#E8E017')); deck.position.y = .12; g.add(deck);
+    for (const z of [-.28, .28]) for (const x of [-.09, .09]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, .04, 10), mat('#3b0f2e')); w.rotation.z = Math.PI / 2; w.position.set(x, .05, z); g.add(w); }
+  }
+  g.traverse(c => { if (c.isMesh) c.castShadow = true; });
+  return g;
 }
 
 // Animación de marcha (fase en radianes, intensidad 0..1)
@@ -361,7 +434,7 @@ export function ciclistas(scene, n, ruta) {
   const out = [];
   const wheelG = new THREE.TorusGeometry(.33, .04, 6, 18);
   for (let i = 0; i < n; i++) {
-    const p = persona({ ...avatarAleatorio(), pantalon: 'negro', extra: 'ninguno' });
+    const p = persona({ ...avatarAleatorio(), pantalon: 'negro', cabeza: 'ninguno', espalda: 'ninguno' });
     const casco = new THREE.Mesh(new THREE.SphereGeometry(.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat(pick(['#e4572e', '#2a9d8f', '#E8E017', '#ffffff'])));
     casco.position.y = .04; p.head.add(casco);
     const bike = new THREE.Group();

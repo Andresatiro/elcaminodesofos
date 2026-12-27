@@ -1,8 +1,16 @@
 // El camino de Sofos en 3D: territorio 1 (calle 10 de Ibagué) y territorio 2 (Cañón del Combeima).
 import * as THREE from 'three';
-import { buildWorld, STATIONS, GATE, SPAWN, PLAQUES, LABELS, MAPDATA, BIRD_SOURCES, BOUNDS, G1, useGrid, groundY, isWalk, heightAt, findPath, cx, cz } from './mundo.js';
-import { persona, marcha, sombra, peatones, moverPeatones, perros, moverPerros, palomas, moverPalomas, aves, moverAves, ganado, moverGanado, ciclistas, moverCiclistas, lerpAng, OPCIONES } from './gente.js';
-import { Sonido } from './sonido.js';
+import { buildWorld, STATIONS, GATE, SPAWN, PLAQUES, LABELS, MAPDATA, BIRD_SOURCES, BOUNDS, G1, useGrid, groundY, isWalk, heightAt, findPath, cx, cz } from './mundo.js?v=12';
+import { persona, marcha, sombra, peatones, moverPeatones, perros, moverPerros, palomas, moverPalomas, aves, moverAves, ganado, moverGanado, ciclistas, moverCiclistas, lerpAng, OPCIONES, normalizarAvatar, avatarAleatorio, montura } from './gente.js?v=12';
+import { crearEstado } from './retos/estado.js?v=12';
+import { crearUI } from './retos/ui.js?v=12';
+import { abrirBitacora } from './retos/bitacora.js?v=12';
+import { crearSync } from './retos/sync.js?v=12';
+import { crearRetos } from './retos/registro.js?v=12';
+import { alaDelta, atalaya, chiva, paradero } from './transporte.js?v=12';
+import { cerca } from './retos/props.js?v=12';
+import { MAXIMAS, AVES } from './retos/maximas.js?v=12';
+import { Sonido } from './sonido.js?v=12';
 
 const $ = id => document.getElementById(id);
 const MISIONES = {
@@ -26,22 +34,32 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function boot(saved = {}) {
   let stored = {}; try { stored = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { }
   const S = Object.assign({
-    av: { figura: 'mujer', piel: OPCIONES.piel[1], pelo: 'largo', colorPelo: OPCIONES.colorPelo[0], camiseta: '#584C9A', pantalon: 'jean', extra: 'morral' },
+    av: { figura: 'mujer', piel: OPCIONES.piel[1], pelo: 'largo', colorPelo: OPCIONES.colorPelo[0], camiseta: '#584C9A', estampado: 'montana', pantalon: 'jean', zapatos: '#2b2b2b', cabeza: 'ninguno', cara: 'ninguna', espalda: 'morral' },
     done: [], pos: [SPAWN.x, SPAWN.z], yaw: SPAWN.yaw, terr: 1, quality: mobile ? 'baja' : 'alta', sound: true, started: false,
   }, stored, saved);
   while (S.done.length < 10) S.done.push(false);
+  S.av = normalizarAvatar(S.av);
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
   window.claude?.hot?.snapshot?.(() => S);
 
   // ---------- renderizador ----------
   const hi = S.quality === 'alta';
-  const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: hi, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(hi ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.25));
+  const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(hi ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.5));
   renderer.shadowMap.enabled = hi; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const camera = new THREE.PerspectiveCamera(55, 1, .1, 3400);
   const owlTex = new THREE.TextureLoader().load('img/owl_purple.png'); owlTex.colorSpace = THREE.SRGBColorSpace;
   const owlWhite = new THREE.TextureLoader().load('img/owl_white.png'); owlWhite.colorSpace = THREE.SRGBColorSpace;
   const snd = new Sonido(); snd.on = S.sound;
+  const RET = crearEstado(() => PLAT.codigo());
+  const SYNC = crearSync({ codigo: () => PLAT.codigo(), activo: () => PLAT.ok, estado: RET, misiones: () => S.done });
+  { // cada reto completado, gato, ave, máxima o compra se registra para el panel docente
+    const envolver = (k, despues) => { const f = RET[k]; RET[k] = (...a) => { const r = f(...a); despues(a, r); return r; }; };
+    envolver('completar', (a, r) => SYNC.completado(a[0], r));
+    for (const k of ['gato', 'ave', 'maxima', 'comprar']) envolver(k, () => SYNC.resumen());
+  }
+  const ctxRetos = () => ({ ui: retoUI, estado: RET, toast, celebrar: celebrarReto, sonido: () => snd.campana(), mision: k => !!S.done[k - 1] });
+  const retoUI = crearUI({ pausar: () => { modalOpen = true; keys.clear(); path = null; dest.visible = false; }, reanudar: () => { modalOpen = false; } });
 
   // ---------- territorios ----------
   function baseScene(fogColor, near, far) {
@@ -96,10 +114,12 @@ function boot(saved = {}) {
       sounds: p => ({ music: [-220, 70], musicRange: 80, piano: [27, 44], river: null, hum: (p.x > -260 && p.x < -180 && p.y > 5) ? .1 : .22, traffic: 1, birds: BIRD_SOURCES }),
       map: mapT1(),
     };
+    t.retos = crearRetos(1, scene, ctxRetos());        // semáforo, Panóptico, voceador y gato Garabato
+    t.despegues = [despegue(scene, 'panoptico', -343, -20.5, 1), despegue(scene, 'conservatorio', 64, -26, 1, true)];
     return t;
   }
   async function buildT2() {
-    const C = await import('./canon.js');
+    const C = await import('./canon.js?v=12');
     const { scene, sun } = baseScene('#dfeaf0', 140, 1900);
     const world = C.buildCanon(scene, S.quality);
     useGrid(C.G2);
@@ -121,11 +141,20 @@ function boot(saved = {}) {
       map: null,
     };
     t.map = mapT2(C);
+    t.retos = crearRetos(2, scene, ctxRetos(), { C });   // sendero de las razones y gata Tinta
+    { const R = C.RUTA, pt = (i, s) => [R.x[i] + R.nx[i] * s, R.z[i] + R.nz[i] * s];
+      t.despegues = [despegue(scene, 'llanitos', ...pt(C.GATES2.back.i + 70, 12), 2), despegue(scene, 'juntas', ...pt(C.GATES2.next.i - 50, 12), 2)];
+      t.paraderos = C.STATIONS2.map((st, k) => {
+        const i = C.locate(st.x, st.z).i - 16, [x, z] = cerca(...pt(i, 6.4)), yaw = Math.atan2(R.tx[i], R.tz[i]);
+        paradero(scene, x, z, yaw, st.lugar);
+        const ch = chiva(); const [cx2, cz2] = pt(i + 8, 5.6); ch.position.set(cx2, C.sueloCanon(cx2, cz2), cz2); ch.rotation.y = yaw; scene.add(ch);
+        return { id: ['llanitos', 'pastales', 'villa', 'juntas'][k], nombre: st.lugar, x, z, i, chiva: ch };
+      }); }
     return t;
   }
 
   async function buildT3() {
-    const P = await import('./paramo.js');
+    const P = await import('./paramo.js?v=12');
     const { scene, sun } = baseScene('#dfe6ea', 40, 260);
     const world = P.buildParamo(scene, S.quality);
     useGrid(P.G3);
@@ -146,6 +175,9 @@ function boot(saved = {}) {
       map: null,
     };
     t.map = P.mapa3();
+    t.retos = crearRetos(3, scene, ctxRetos(), { P });
+    { const R = P.RUTA3, pt = (i, s) => [R.x[i] + R.nx[i] * s, R.z[i] + R.nz[i] * s];
+      t.despegues = [despegue(scene, 'rancho', ...pt(P.locate(P.SPAWN3.x, P.SPAWN3.z).i + 50, 5), 3), despegue(scene, 'glaciar', ...pt(P.locate(P.STATIONS3[2].x, P.STATIONS3[2].z).i - 40, 6), 3)]; }
     return t;
   }
   let celebT = 0;
@@ -157,9 +189,26 @@ function boot(saved = {}) {
   function rebuildAvatar() {
     if (me) me.root.parent?.remove(me.root);
     me = persona(S.av); me.root.add(sombra(.5));
+    if (Date.now() < (S.barroHasta || 0)) ponerBarro(me);
+    me.monta = RET.montura() && RET.tiene(RET.montura()) ? RET.montura() : '';
+    if (me.monta) { const m = montura(me.monta); me.root.add(m); }
     me.root.position.set(pos.x, groundY(pos.x, pos.y), pos.y); me.root.rotation.y = heading;
     cur.scene.add(me.root);
   }
+  // barro en las piernas (se quita solo o al bajar por el río)
+  const barroMat = new THREE.MeshLambertMaterial({ color: '#6b4423' });
+  function ponerBarro(p) {
+    if (p.barro) return; p.barro = [];
+    for (const leg of [p.parts.legL, p.parts.legR]) {
+      const b = new THREE.Mesh(new THREE.CapsuleGeometry(.1, .3, 4, 10), barroMat); b.position.y = -.58; leg.add(b); p.barro.push(b);
+      for (let k = 0; k < 3; k++) { const s = new THREE.Mesh(new THREE.SphereGeometry(.045 + Math.random() * .03, 6, 5), barroMat); s.position.set((Math.random() - .5) * .16, -.25 - Math.random() * .15, .07 + Math.random() * .04); leg.add(s); p.barro.push(s); }
+    }
+  }
+  function embarrarme() {
+    const nuevo = Date.now() > (S.barroHasta || 0); S.barroHasta = Date.now() + 120000; save(); ponerBarro(me);
+    if (nuevo) { snd.paso?.(true); toast('¡Te embarraste hasta las rodillas! Por aquí el sendero no sigue…', 3200); }
+  }
+  function limpiarBarro() { S.barroHasta = 0; save(); if (me?.barro) { me.barro.forEach(b => b.parent?.remove(b)); me.barro = null; } }
   // marcador de destino y flecha guía (se mueven de escena con el avatar)
   const dest = new THREE.Mesh(new THREE.RingGeometry(.35, .55, 24), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .9, depthWrite: false }));
   dest.rotation.x = -Math.PI / 2; dest.visible = false;
@@ -177,6 +226,8 @@ function boot(saved = {}) {
   }
   async function travel(to) {
     const from = cur?.id;
+    if (rio) { me.root.remove(rio.tubo); rio = null; }
+    if (viaje) { cur.scene.remove(viaje.m); viaje.desde.chiva.visible = true; me.root.visible = true; viaje = null; }
     const f = $('fade'); f.classList.add('on'); modalOpen = true; keys.clear();
     await new Promise(r => setTimeout(r, 450));
     if (!T[to]) {
@@ -276,7 +327,7 @@ function boot(saved = {}) {
   function objective() {
     const n = nextIdx();
     if (n >= 0 && cur.ids.includes(n + 1)) { const s = cur.stations.find(s => s.id === n + 1); return { tx: s.x, tz: s.z, txt: `Misión ${s.id}: ve a ${s.destino}` + (innerWidth > 760 ? ` (${s.ref})` : '') }; }
-    if (n >= 0 && TERR_OF(n + 1) < cur.id) { const g = cur.gates.find(g => g.kind === 'back'); return { tx: g.x, tz: g.z, txt: `Te falta la misión ${n + 1}: baja por ${g.nombre.toLowerCase()}` }; }
+    if (n >= 0 && TERR_OF(n + 1) < cur.id) { const g = cur.gates.find(g => g.kind === 'back'); return { tx: g.x, tz: g.z, txt: `Te falta la misión ${n + 1}: vuelve por la salida «${g.nombre}»` }; }
     const g = cur.gates.find(g => g.kind === 'next');
     if (g) return { tx: g.x, tz: g.z, txt: cur.id === 1 ? 'Territorio superado: ve a la puerta del cañón, al final de la calle 10' : 'Territorio superado: sube hasta el camino al Nevado del Tolima' };
     const s = cur.stations[cur.stations.length - 1];
@@ -284,6 +335,7 @@ function boot(saved = {}) {
   }
   function toast(msg, ms = 2600) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), ms); }
   function modal(html, actions) {
+    $('modal').classList.remove('ancho');
     $('mbody').innerHTML = html;
     $('macts').innerHTML = actions.map((a, i) => `<button class="btn ${a.primary ? 'pri' : ''}" data-i="${i}">${a.t}</button>`).join('');
     $('macts').querySelectorAll('button').forEach(b => b.onclick = () => { const a = actions[+b.dataset.i]; if (a.fn) a.fn(); else closeModal(); });
@@ -295,6 +347,12 @@ function boot(saved = {}) {
   function interact() {
     if (!near) return;
     snd.campana();
+    if (near.kind === 'reto') { const { ref: p, R } = near; near = null; R.interactuar(p).then(() => { updateSemillas(); updateHUD(); }); return; }
+    if (near.kind === 'perro') { saludarPerro(near.ref); return; }
+    if (near.kind === 'ave') { mirarAve(near.ref); return; }
+    if (near.kind === 'rio') { bajarRio(); return; }
+    if (near.kind === 'despegue') { menuVuelo(near.ref); return; }
+    if (near.kind === 'paradero') { menuChiva(near.ref); return; }
     if (near.kind === 'plaque') {
       const p = near.ref;
       modal(`<p class="eyebrow">Placa informativa</p><h2>${esc(p.titulo)}</h2><p>${esc(p.texto)}</p><p class="src">Fuente: ${esc(p.fuente)}</p>`, [{ t: 'Seguir explorando', primary: true }]);
@@ -332,6 +390,7 @@ function boot(saved = {}) {
     if (S.done.every(Boolean)) { final(); return; }
     if (gNext && gNext.need.includes(i) && gNext.need.every(k => S.done[k])) {
       snd.puerta();
+      const b = RET.territorio(cur.id); if (b) setTimeout(() => toast(`Ganaste ${b} boletos de chiva por superar el territorio`, 3400), 4200);
       const ins = cur.id === 1 ? ['Guardián de la línea', 'La puerta al <b>Cañón del Combeima</b> está abierta al final de la calle 10.'] : ['Rastreador entre líneas', 'El <b>camino al Nevado del Tolima</b> está abierto al final de la vía.'];
       setTimeout(() => modal(`<p class="eyebrow">Insignia del territorio</p><h2>${ins[0]}</h2><p>Superaste las misiones de ${esc(TNOM[cur.id].split('· ')[1])}. ${ins[1]}</p>`, [{ t: 'Ir a la puerta', primary: true }]), 700);
     } else toast(`Misión ${i + 1} superada · sigue la flecha hacia la misión ${i + 2}`, 3200);
@@ -358,15 +417,160 @@ function boot(saved = {}) {
   $('bSnd').setAttribute('aria-pressed', S.sound);
   const setQ = () => { S.quality = S.quality === 'alta' ? 'baja' : 'alta'; S.pos = [pos.x, pos.y]; S.yaw = heading; S.resume = true; save(); location.reload(); };
   $('bHelp').onclick = help;
+  function updateSemillas() { const n = RET.datos().semillas; $('bMochila').innerHTML = `Bitácora <span class="seed">${n}</span>`; $('bMochila').setAttribute('aria-label', `Bitácora del excursionista: ${n} semillas de frailejón`); }
+  const ctxBitacora = (tab) => abrirBitacora({ modal, closeModal, estado: RET, S, toast, esc, codigo: () => PLAT.codigo(), sync: SYNC, aplicar: () => { save(); rebuildAvatar(); updateSemillas(); creator(); } }, tab);
+  $('bMochila').onclick = () => ctxBitacora('logros');
+  updateSemillas();
+  function celebrarReto(res, calidad, info = {}) {
+    snd.fanfarria(); updateSemillas(); if (res.semillas) confeti();
+    const ins = RET.datos().insignias, nombreIns = { 'El sendero de las razones': 'Detective de argumentos', 'El semáforo de la calle 10': 'Constructor de hipótesis', 'El caso del Panóptico': 'Detective del Panóptico', 'El voceador de la plaza': 'Corrector de titulares', 'La cartelera de Villa Restrepo': 'Lector de tesis', 'El puente de las falacias': 'Cazador de falacias', 'El acertijo del refugio': 'Lógica de montaña', 'El eco de la montaña': 'Oído de analogías', 'El ensayo que se llevó el viento': 'Ensayista del páramo' }[info.reto] || ins[ins.length - 1];
+    const det = res.detalle?.length ? `<ul>${res.detalle.map(([t, n]) => `<li>${esc(t)}: <b>${n === 'boleto' ? '+1 boleto' : '+' + n}</b></li>`).join('')}</ul>` : '<p class="note">Ya habías superado este reto: este intento queda en tu registro, pero no suma semillas.</p>';
+    modal(`<p class="eyebrow">Reto · ${esc(info.reto || '')}</p><div class="medalla" aria-hidden="true"><img src="img/owl_white.png" alt=""></div><h2>Insignia: ${esc(nombreIns)}</h2>
+      <p>${esc(info.texto || '')}</p>
+      ${res.semillas ? `<p><b>Ganaste ${res.semillas} semillas de frailejón</b></p>${det}` : det}
+      <p class="note">Los retos no cambian tus resultados de las misiones. Abre la <b>Bitácora</b> para ver tus logros, cambiar tus semillas o revisar tu registro.</p>`,
+      [{ t: 'Abrir la bitácora', primary: true, fn: () => ctxBitacora('logros') }, { t: 'Seguir explorando' }]);
+  }
+
+  // ---------- ala delta: seis atalayas, al comienzo y al final de cada territorio ----------
+  const DESP = { panoptico: ['Atalaya del Panóptico', 1], conservatorio: ['Colina del Conservatorio', 1], llanitos: ['Mirador de Llanitos', 2], juntas: ['Mirador de Juntas', 2], rancho: ['Atalaya de El Rancho', 3], glaciar: ['Atalaya del glaciar', 3] };
+  const terrAbierto = k => k === 1 || (k === 2 ? [0, 1, 2].every(i => S.done[i]) : [3, 4, 5, 6].every(i => S.done[i]));
+  function despegue(scene, id, x, z, terr, colina = false) {
+    const [px, pz] = cerca(x, z, 12);
+    if (colina) { const m = new THREE.Mesh(new THREE.SphereGeometry(9, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#6f9b4d', flatShading: true })); m.scale.set(1, .32, 1); m.position.set(px + 6, groundY(px, pz) - .2, pz - 6); scene.add(m); }
+    atalaya(scene, px, pz, DESP[id][0]);
+    return { id, nombre: DESP[id][0], x: px, z: pz, terr };
+  }
+  let vuelo = null, elegirVuelo = false, viaje = null;
+  function premiarTerritorios() { [[1, [0, 1, 2]], [2, [3, 4, 5, 6]], [3, [7, 8, 9]]].forEach(([k, m]) => { if (m.every(i => S.done[i])) RET.territorio(k); }); }
+  const paradasVistas = new Set(RET.datos().paradas || []);
+  function menuVuelo(d) {
+    if (!RET.tiene('aladelta')) { modal(`<p class="eyebrow">${esc(d.nombre)}</p><h2>Una atalaya para volar</h2><p>Desde aquí se despega en <b>ala delta</b>. Hay seis atalayas en el camino: una al comienzo y otra al final de cada territorio. El ala delta se consigue en la tienda de la bitácora con semillas de frailejón.</p>`, [{ t: 'Entendido', primary: true }]); return; }
+    const ops = Object.entries(DESP).filter(([id]) => id !== d.id);
+    modal(`<p class="eyebrow">Ala delta · ${esc(d.nombre)}</p><h2>¿A dónde quieres volar?</h2><p>Vuelas sobre el camino y aterrizas junto a la atalaya que elijas. También puedes elegir un punto del mapa de este territorio.</p>`,
+      ops.map(([id, [n, k]]) => ({ t: terrAbierto(k) ? `${n} (T${k})` : `${n} · se abre al llegar al territorio ${k}`, primary: false, fn: () => { if (!terrAbierto(k)) { toast(`Primero llega caminando al territorio ${k}`); return; } closeModal(); volar({ terr: k, id, nombre: n }); } }))
+        .concat([{ t: 'Elegir un punto del mapa', primary: true, fn: () => { closeModal(); elegirVuelo = true; openMap(); $('mnote').textContent = 'Toca el punto donde quieres aterrizar con el ala delta.'; } }, { t: 'Quedarme aquí' }]));
+  }
+  function volar(meta) {
+    modalOpen = true; keys.clear(); path = null; dest.visible = false;
+    const ala = alaDelta(); ala.position.y = 2.75; me.root.add(ala);
+    const enAtalaya = cur.despegues?.some(d => Math.hypot(d.x - pos.x, d.z - pos.y) < 4);
+    vuelo = { dest: meta, ala, y: groundY(pos.x, pos.y) + (enAtalaya ? 7.4 : 0), t: 0, fase: 'sube', otro: meta.terr !== cur.id };
+    snd.campana(); toast(meta.terr !== cur.id ? `Vuelas hacia ${meta.nombre}…` : `Rumbo a ${meta.nombre}`, 2400);
+  }
+  const destinoVuelo = () => { const d = vuelo.dest; if (d.id) { const a = cur.despegues.find(x => x.id === d.id); return [a.x, a.z]; } return [d.x, d.z]; };
+  function moverVuelo(dt) {
+    vuelo.t += dt;
+    const P = me.parts; P.armL.rotation.x = P.armR.rotation.x = -2.9; P.legL.rotation.x = P.legR.rotation.x = .25; me.body.rotation.x = -.9; me.body.position.y = 1.1;
+    let tx, tz;
+    if (vuelo.otro) { tx = pos.x + Math.sin(heading) * 100; tz = pos.y + Math.cos(heading) * 100; }
+    else[tx, tz] = destinoVuelo();
+    const dx = tx - pos.x, dz = tz - pos.y, d = Math.hypot(dx, dz);
+    if (d > .5) heading = lerpAng(heading, Math.atan2(dx, dz), Math.min(1, dt * 1.6));
+    const v = vuelo.fase === 'sube' ? 9 : Math.min(32, 6 + d * .9);
+    pos.x += Math.sin(heading) * v * dt; pos.y += Math.cos(heading) * v * dt;
+    let suelo = groundY(pos.x, pos.y); for (let k = 1; k <= 4; k++) suelo = Math.max(suelo, groundY(pos.x + Math.sin(heading) * k * 12, pos.y + Math.cos(heading) * k * 12));
+    const llegando = !vuelo.otro && d < 30 && vuelo.t > 2;
+    const meta = llegando ? groundY(pos.x, pos.y) + Math.max(0, d - 3) * .55 : suelo + 22;
+    vuelo.y += (meta - vuelo.y) * Math.min(1, dt * (vuelo.fase === 'sube' ? 1.1 : 1.6));
+    if (vuelo.t > 2.2) vuelo.fase = 'crucero';
+    if (vuelo.otro && vuelo.t > 3.2) {
+      vuelo.pausa = true; const k = vuelo.dest.terr;
+      travel(k).then(() => {
+        modalOpen = true; vuelo.otro = false; vuelo.t = 2.3; const [ax, az] = destinoVuelo();
+        const R = (cur.C?.RUTA || cur.P?.RUTA3), L = R ? (cur.C || cur.P).locate(ax, az) : null;
+        const back = L ? [R.x[Math.max(0, L.i - 220)], R.z[Math.max(0, L.i - 220)]] : [GATE.x - 5, 0];
+        pos.set(back[0], back[1]); heading = Math.atan2(ax - back[0], az - back[1]); vuelo.y = groundY(pos.x, pos.y) + 24;
+        me.root.add(vuelo.ala); vuelo.pausa = false;
+      });
+      return;
+    }
+    if (llegando && d < 2.5) aterrizar();
+  }
+  function aterrizar() {
+    const [lx, lz] = cerca(pos.x, pos.y, 16); pos.set(lx, lz);
+    me.root.remove(vuelo.ala); me.body.rotation.x = 0; me.body.position.y = 0; const n = vuelo.dest.nombre; vuelo = null; modalOpen = false;
+    S.pos = [pos.x, pos.y]; save(); toast(`Aterrizaste en ${n}`, 2400);
+  }
+  // ---------- la chiva del cañón: viajes entre paraderos conocidos, con boletos ----------
+  function menuChiva(p) {
+    const conocidos = RET.datos().paradas || [], n = RET.boletos();
+    const ops = cur.paraderos.filter(x => x.id !== p.id && conocidos.includes(x.id));
+    if (!n) { modal(`<p class="eyebrow">Paradero de ${esc(p.nombre)}</p><h2>La chiva del cañón</h2><p>Cada viaje cuesta <b>1 boleto</b>. Los boletos se ganan resolviendo un reto <b>perfecto</b> (en nivel 2 y con el argumento completo) y superando las misiones de un territorio.</p><p class="note">Todavía no tienes boletos: ¡a caminar el cañón!</p>`, [{ t: 'Entendido', primary: true }]); return; }
+    if (!ops.length) { modal(`<p class="eyebrow">Paradero de ${esc(p.nombre)}</p><h2>La chiva del cañón</h2><p>La chiva solo te lleva a paraderos que ya conoces. Camina hasta otro pueblo del cañón y vuelve cuando quieras.</p>`, [{ t: 'Entendido', primary: true }]); return; }
+    modal(`<p class="eyebrow">Paradero de ${esc(p.nombre)} · tienes ${n} ${n === 1 ? 'boleto' : 'boletos'}</p><h2>¿A dónde te lleva la chiva?</h2><p>Cada viaje cuesta 1 boleto.</p>`,
+      ops.map(x => ({ t: x.nombre, primary: true, fn: () => { closeModal(); tomarChiva(p, x); } })).concat([{ t: 'Seguir caminando' }]));
+  }
+  function tomarChiva(desde, hasta) {
+    RET.boletos(-1); modalOpen = true; keys.clear(); path = null; me.root.visible = false; desde.chiva.visible = false;
+    const m = chiva(); cur.scene.add(m);
+    viaje = { i: desde.i + 8, fin: hasta.i + 8, m, desde, hasta };
+    snd.campana(); toast(`¡Súbase que hay puesto! Rumbo a ${hasta.nombre}`, 2600);
+  }
+  function moverChiva(dt) {
+    const C = cur.C, R = C.RUTA, sg = Math.sign(viaje.fin - viaje.i);
+    viaje.i += sg * Math.min(85 * dt, Math.abs(viaje.fin - viaje.i));
+    const i = Math.round(viaje.i), x = R.x[i] + R.nx[i] * 1.9 * sg, z = R.z[i] + R.nz[i] * 1.9 * sg;
+    viaje.m.position.set(x, R.y[i] + .05, z); viaje.m.rotation.y = Math.atan2(R.tx[i] * sg, R.tz[i] * sg);
+    pos.set(x, z); heading = viaje.m.rotation.y;
+    if (Math.abs(viaje.fin - viaje.i) < .5) {
+      cur.scene.remove(viaje.m); viaje.desde.chiva.visible = true; me.root.visible = true;
+      pos.set(viaje.hasta.x, viaje.hasta.z); const n = viaje.hasta.nombre; viaje = null; modalOpen = false; save();
+      toast(`La chiva te dejó en ${n}`, 2400);
+    }
+  }
+  // perros: cada uno regala una máxima de lectura crítica
+  function saludarPerro(d) {
+    d.follow = 0; d.wait = 5; d.target = null; snd.ctx && snd.ladrido(d.pos.x, d.pos.y, { x: camera.position.x, z: camera.position.z, yaw: cam.yaw });
+    const vistas = RET.datos().maximas, libres = MAXIMAS.map((_, i) => i).filter(i => !vistas.includes(i));
+    const i = libres.length ? libres[Math.floor(Math.random() * libres.length)] : Math.floor(Math.random() * MAXIMAS.length);
+    const nueva = RET.maxima(i);
+    retoUI.aviso({ nombre: 'Un perro del camino', color: '#8a5a2b', paso: nueva ? `Cuaderno de máximas · ${RET.datos().maximas.length} de ${MAXIMAS.length}` : 'Ya la tenías en tu cuaderno', titulo: 'El perro te mira y parece decirte:', texto: MAXIMAS[i], botones: [{ t: 'Guau', pri: true, v: 'ok' }] }).then(() => retoUI.cerrar(), () => { });
+  }
+  // binóculos: ver el pájaro que canta y anotarlo en la libreta
+  function mirarAve(src) {
+    aveAct = null;
+    const lista = AVES[cur.id], [nombre, dato] = lista[src.k % lista.length];
+    const r = RET.ave(nombre); updateSemillas();
+    retoUI.aviso({ nombre: 'Binóculos', color: '#2a9d8f', paso: `Libreta de aves · ${RET.datos().aves.length} de 9`, ok: true, titulo: nombre, texto: dato + (r.nueva ? ' Anotado en tu libreta.' : ' Ya estaba en tu libreta.') + (r.nuevas ? ` Ganaste ${r.nuevas} semilla de frailejón por completar tres aves.` : ''), botones: [{ t: 'Seguir', pri: true, v: 'ok' }] }).then(() => retoUI.cerrar(), () => { });
+  }
+  // neumático: bajar por el Combeima hasta Llanitos
+  let rio = null, aveT = 12, aveAct = null;
+  // río Combeima (T2) o quebrada de El Rancho (T3): ruta, cauce y punto de llegada
+  function rioCfg() {
+    if (cur.id === 2) { const C = cur.C; return { R: C.RUTA, loc: C.locate, sAt: C.RIVER_S, yOff: .85, fin: C.GATES2.back.i + 12, llegada: C.GATES2.back.i + 14, sLleg: 1.5, nombre: 'la entrada del cañón, cerca de Llanitos', min: C.GATES2.back.i + 40, cerca: L => L.s < -5.5 }; }
+    if (cur.id === 3) { const P = cur.P, i0 = P.locate(P.SPAWN3.x, P.SPAWN3.z).i; return { R: P.RUTA3, loc: P.locate, sAt: () => P.STREAM_S, yOff: .35, fin: i0 + 10, llegada: i0 + 12, sLleg: .8, nombre: 'El Rancho', min: i0 + 40, cerca: L => Math.abs(L.s - P.STREAM_S) < 4.5 && P.RUTA3.x[L.i] < 300 }; }
+    return null;
+  }
+  function bajarRio() {
+    const K = rioCfg(), L = K.loc(pos.x, pos.y);
+    rio = { K, i: L.i, fin: K.fin, tubo: new THREE.Mesh(new THREE.TorusGeometry(.55, .22, 10, 20), new THREE.MeshLambertMaterial({ color: '#1b1b1b' })) };
+    rio.tubo.rotation.x = Math.PI / 2; rio.tubo.position.y = .3; me.root.add(rio.tubo);
+    modalOpen = true; keys.clear(); path = null; dest.visible = false; toast(cur.id === 2 ? '¡Al agua! El río Combeima te lleva cañón abajo' : '¡Al agua! La quebrada te lleva hasta El Rancho', 2600);
+  }
+  function moverRio(dt) {
+    if (!rio.K || rio.K.R !== rioCfg()?.R) { me.root.remove(rio.tubo); rio = null; return; }
+    const K = rio.K, R = K.R, step = 95 * dt;   // muestras de la vía por segundo (unos 8 s de bajada)
+    rio.i = Math.max(rio.fin, rio.i - step);
+    const i = Math.round(rio.i), sr = K.sAt(i), x = R.x[i] + R.nx[i] * sr, z = R.z[i] + R.nz[i] * sr;
+    pos.set(x, z); heading = Math.atan2(-R.tx[i], -R.tz[i]); if (performance.now() - cam.lastDrag > 1500) cam.yaw = lerpAng(cam.yaw, heading, dt * 2);
+    const P = me.parts; P.legL.rotation.x = P.legR.rotation.x = -1.4; P.armL.rotation.x = P.armR.rotation.x = -.4; me.body.position.y = .25 + Math.sin(performance.now() / 300) * .04;
+    if (rio.i <= rio.fin) {
+      me.root.remove(rio.tubo); rio = null; modalOpen = false;
+      const k = K.llegada; pos.set(R.x[k] + R.nx[k] * K.sLleg, R.z[k] + R.nz[k] * K.sLleg); heading = Math.atan2(R.tx[k], R.tz[k]); cam.yaw = heading;
+      limpiarBarro(); rebuildAvatar(); toast(`Llegaste a ${K.nombre}. El agua te dejó limpio.`, 2600);
+    }
+  }
   $('bMap').onclick = openMap; $('mini').onclick = openMap;
   $('prompt').onclick = interact;
-  $('mclose').onclick = closeMap;
+  $('mclose').onclick = () => { elegirVuelo = false; closeMap(); };
   function help() {
     modal(`<p class="eyebrow">Cómo moverte</p><h2>Recorre los tres territorios</h2>
       <ul><li><b>Celular:</b> toca el suelo para caminar; arrastra para girar la vista; pellizca para acercar.</li>
       <li><b>Computador:</b> flechas o W A S D para caminar, Mayús para correr, arrastra con el mouse para girar y usa la rueda para acercar.</li>
       <li>Sigue la <b>flecha amarilla</b> y el haz de luz: marcan la siguiente misión. Toca el mapa para ver toda la zona y elegir a dónde ir.</li>
-      <li>Busca las <b>placas moradas</b> (i): cuentan la historia de cada lugar.</li></ul>
+      <li>Busca las <b>placas moradas</b> (i): cuentan la historia de cada lugar.</li>
+      <li>Entre misión y misión hay <b>retos escondidos</b> (cada uno se abre al superar la misión anterior): en la ciudad, Tomás espera el semáforo en la carrera 4, una inspectora investiga en el Panóptico y un voceador necesita ayuda en la Plaza de Bolívar; en el cañón, busca una cinta roja en un árbol entre Llanitos y Pastales, la cartelera de Villa Restrepo y el puente de Juntas; en la montaña, el refugio de La Cueva, la Peña del Eco y una guardaparques cerca del glaciar. Saluda a los perros y a los gatos: también tienen algo para ti. Los retos dan <b>semillas de frailejón</b> para la mochila y no cambian tus resultados.</li></ul>
       <p>Calidad actual: <b>${S.quality === 'alta' ? 'alta (sombras y más detalle)' : 'ligera (para celulares y equipos modestos)'}</b>.</p>
       <p class="note">Los lugares están simplificados: respetan el orden de calles, carreras y poblados y la ubicación de los sitios, pero las fachadas y el relieve son representaciones. La música es un bambuco instrumental original para tiple, bandola y guitarra, creado para este juego. Las distancias y alturas están comprimidas: la ruta real al Nevado toma varios días de caminata.</p>`,
       [{ t: 'A caminar', primary: true }, { t: S.quality === 'alta' ? 'Usar calidad ligera' : 'Usar calidad alta', fn: setQ }, { t: 'Reiniciar el recorrido', fn: () => { reset(); closeModal(); } }]);
@@ -417,6 +621,12 @@ function boot(saved = {}) {
     const n = nextIdx();
     cur.stations.forEach(s => { const i = s.id - 1; g.beginPath(); g.arc(toX(s.x), toZ(s.z), 8 * k, 0, 7); g.fillStyle = S.done[i] ? '#584C9A' : i === n ? '#E8E017' : '#ffffff'; g.fill(); g.lineWidth = 2 * k; g.strokeStyle = '#5A1745'; g.stroke(); g.fillStyle = S.done[i] ? '#fff' : '#3b0f2e'; g.font = `bold ${11 * k}px Quicksand, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(S.done[i] ? '✓' : s.id, toX(s.x), toZ(s.z) + .5); });
     for (const gt of cur.gates) { g.beginPath(); g.arc(toX(gt.x), toZ(gt.z), 7 * k, 0, 7); g.fillStyle = gt.kind === 'back' ? '#ffffff' : gt.need.every(i => S.done[i]) ? '#E8E017' : '#c9c3d6'; g.fill(); g.lineWidth = 2 * k; g.strokeStyle = '#5A1745'; g.stroke(); }
+    for (const R of cur.retos || []) {
+      if (!(RET.tiene('brujula') || R.fase() !== 'inicio') || (R.abierto && !R.abierto())) continue;
+      const c = R.centro, hecho = R.fase() === 'hecho', col = R.marca === 'G' ? '#e08a3c' : '#2a9d8f';
+      g.save(); g.translate(toX(c.x), toZ(c.z)); g.rotate(Math.PI / 4); g.fillStyle = hecho ? col : '#ffffff'; g.fillRect(-6 * k, -6 * k, 12 * k, 12 * k); g.lineWidth = 2 * k; g.strokeStyle = col; g.strokeRect(-6 * k, -6 * k, 12 * k, 12 * k); g.restore();
+      g.fillStyle = hecho ? '#fff' : col; g.font = `bold ${10 * k}px Quicksand, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(R.marca, toX(c.x), toZ(c.z) + .5);
+    }
     if (path?.length) { g.setLineDash([5 * k, 4 * k]); g.strokeStyle = '#584C9A'; g.lineWidth = 2.5 * k; g.beginPath(); g.moveTo(toX(pos.x), toZ(pos.y)); path.forEach(p => g.lineTo(toX(p[0]), toZ(p[1]))); g.stroke(); g.setLineDash([]); }
     g.save(); g.translate(toX(pos.x), toZ(pos.y)); g.rotate(-heading + Math.PI); g.beginPath(); g.moveTo(0, -10 * k); g.lineTo(7 * k, 7 * k); g.lineTo(0, 3 * k); g.lineTo(-7 * k, 7 * k); g.closePath(); g.fillStyle = '#e4572e'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2 * k; g.stroke(); g.restore();
   }
@@ -445,19 +655,21 @@ function boot(saved = {}) {
   big.addEventListener('click', e => {
     const r = big.getBoundingClientRect(), px = (e.clientX - r.left) * devicePixelRatio, py = (e.clientY - r.top) * devicePixelRatio;
     const M = cur.map, x = (px - bigT.ox) / bigT.sc + M.b.x0, z = (py - bigT.oz) / bigT.sc + M.b.z0;
-    closeMap(); goTo(x, z);
+    closeMap(); if (elegirVuelo) { elegirVuelo = false; volar({ terr: cur.id, x, z, nombre: 'el punto que elegiste' }); return; } goTo(x, z);
   });
 
   // ---------- creador de avatar ----------
   function creator() {
     const rows = [
       ['figura', 'Figura', OPCIONES.figura, 'chip'], ['piel', 'Tono de piel', OPCIONES.piel, 'sw'], ['pelo', 'Peinado', OPCIONES.pelo, 'chip'],
-      ['colorPelo', 'Color de pelo', OPCIONES.colorPelo, 'sw'], ['camiseta', 'Camiseta', OPCIONES.camiseta, 'sw'], ['pantalon', 'Abajo', OPCIONES.pantalon, 'chip'], ['extra', 'Accesorio', OPCIONES.extra, 'chip'],
+      ['colorPelo', 'Color de pelo', OPCIONES.colorPelo, 'sw'], ['camiseta', 'Camiseta', OPCIONES.camiseta, 'sw'], ['estampado', 'Dibujo de la camiseta', OPCIONES.estampado, 'chip'],
+      ['pantalon', 'Abajo', OPCIONES.pantalon, 'chip'], ['zapatos', 'Zapatos', OPCIONES.zapatos, 'sw'],
+      ['cabeza', 'En la cabeza', OPCIONES.cabeza, 'chip'], ['cara', 'En la cara', OPCIONES.cara, 'chip'], ['espalda', 'En la espalda', OPCIONES.espalda, 'chip'],
     ];
     $('opts').innerHTML = rows.map(([k, label, list, kind]) => `<fieldset><legend>${label}</legend><div class="row">${list.map(v => {
-      const val = Array.isArray(v) ? v[0] : v, txt = Array.isArray(v) ? v[1] : '';
-      return kind === 'sw' ? `<button class="sw" data-k="${k}" data-v="${val}" style="--c:${val}" aria-label="${label} ${val}" aria-pressed="${S.av[k] === val}"></button>` : `<button class="opt" data-k="${k}" data-v="${val}" aria-pressed="${S.av[k] === val}">${txt}</button>`;
-    }).join('')}</div></fieldset>`).join('');
+      const val = Array.isArray(v) ? v[0] : v, txt = Array.isArray(v) ? v[1] : '', item = Array.isArray(v) ? v[2] : '', bloq = item && !RET.tiene(item);
+      return kind === 'sw' ? `<button class="sw" data-k="${k}" data-v="${val}" style="--c:${val}" aria-label="${label} ${val}" aria-pressed="${S.av[k] === val}"></button>` : `<button class="opt ${bloq ? 'lock' : ''}" data-k="${k}" data-v="${val}" aria-pressed="${S.av[k] === val}" ${bloq ? 'disabled title="Se consigue con semillas de frailejón en la mochila"' : ''}>${txt}${bloq ? ' · tienda' : ''}</button>`;
+    }).join('')}</div></fieldset>`).join('') + `<p class="hint">Los objetos marcados «tienda» se cambian por semillas de frailejón, que se ganan en los retos del camino.</p>`;
     $('opts').querySelectorAll('button').forEach(b => b.onclick = () => {
       S.av[b.dataset.k] = b.dataset.v;
       if (b.dataset.k === 'figura') { S.av.pelo = b.dataset.v === 'mujer' ? 'largo' : 'corto'; S.av.pantalon = 'jean'; }
@@ -465,13 +677,30 @@ function boot(saved = {}) {
     });
   }
   const pick = a => a[Math.floor(Math.random() * a.length)];
-  $('rand').onclick = () => { S.av.piel = pick(OPCIONES.piel); S.av.colorPelo = pick(OPCIONES.colorPelo); S.av.camiseta = pick(OPCIONES.camiseta); S.av.pelo = pick(OPCIONES.pelo)[0]; S.av.extra = pick(OPCIONES.extra)[0]; creator(); rebuildAvatar(); save(); };
+  $('rand').onclick = () => {
+    const a = avatarAleatorio(); a.camiseta = pick(OPCIONES.camiseta); a.estampado = pick(OPCIONES.estampado)[0]; a.figura = S.av.figura;
+    if (a.cabeza === 'sombrero' && !RET.tiene('sombrero')) a.cabeza = 'ninguno';
+    S.av = normalizarAvatar(a); creator(); rebuildAvatar(); save();
+  };
   $('go').onclick = () => {
     camera.clearViewOffset(); $('start').hidden = true; $('hud').hidden = false; started = true; intro = 1; S.started = true; save();
     snd.start(); updateHUD();
     toast(mobile ? 'Toca el suelo para caminar · arrastra para girar' : 'Flechas o W A S D para caminar · arrastra para girar', 4200);
   };
 
+  // postura sobre la bicicleta o la patineta
+  function postura(p, fase, moving, t) {
+    const P = p.parts;
+    if (p.monta === 'bici') {
+      const a = moving ? fase * .8 : 0;
+      P.legL.rotation.x = -1.0 + Math.sin(a) * .45; P.legR.rotation.x = -1.0 - Math.sin(a) * .45;
+      P.armL.rotation.x = P.armR.rotation.x = -1.05; p.body.position.y = .12; p.body.rotation.x = .18;
+    } else {
+      P.legL.rotation.x = .12; P.legR.rotation.x = -.12; P.armL.rotation.x = P.armR.rotation.x = 0;
+      P.armL.rotation.z = .35; P.armR.rotation.z = -.35;
+      p.body.position.y = .14 + (moving && !reduce ? Math.sin(t * 9) * .015 : 0); p.body.rotation.y = .5;
+    }
+  }
   // ---------- bucle ----------
   const clock = new THREE.Clock(); let t = 0, stepPhase = 0, lastStep = 0, miniT = 0, saveT = 0;
   const tgt = new THREE.Vector3(), cpos = new THREE.Vector3();
@@ -490,7 +719,10 @@ function boot(saved = {}) {
         else { vx = dx / d; vz = dz / d; }
       }
     }
-    const sp = (running ? 9.5 : 5.2), mag = Math.hypot(vx, vz);
+    if (rio) moverRio(dt);
+    if (vuelo && !vuelo.pausa) moverVuelo(dt);
+    if (viaje) moverChiva(dt);
+    const sp = (running ? 9.5 : 5.2) * (me.monta === 'bici' ? 1.6 : me.monta === 'patineta' ? 1.35 : 1), mag = Math.hypot(vx, vz);
     let moving = false;
     if (mag > 0) {
       vx /= mag; vz /= mag;
@@ -503,10 +735,13 @@ function boot(saved = {}) {
       if (moving) heading = lerpAng(heading, Math.atan2(vx, vz), Math.min(1, dt * 12));
     }
     stepPhase += moving ? dt * (running ? 11 : 8.4) : 0;
-    marcha(me, stepPhase, moving ? (running ? 1.25 : 1) : 0);
-    if (moving && Math.floor(stepPhase / Math.PI) !== lastStep) { lastStep = Math.floor(stepPhase / Math.PI); snd.paso(running); }
+    if (rio || vuelo || viaje) { }
+    else if (me.monta) postura(me, stepPhase, moving, t);
+    else marcha(me, stepPhase, moving ? (running ? 1.25 : 1) : 0);
+    if (moving && !me.monta && Math.floor(stepPhase / Math.PI) !== lastStep) { lastStep = Math.floor(stepPhase / Math.PI); snd.paso(running); }
     const gy = groundY(pos.x, pos.y);
-    me.root.position.set(pos.x, gy, pos.y); me.root.rotation.y = heading;
+    me.root.position.set(pos.x, gy + (rio ? rio.K.yOff : 0), pos.y); me.root.rotation.y = heading;
+    if (vuelo) me.root.position.y = vuelo.y;
     // cámara
     if (!started) {
       const a = t * .35 + heading, small = innerWidth <= 760, R = small ? 3.3 : 3.6;
@@ -515,6 +750,12 @@ function boot(saved = {}) {
       camera.position.copy(cpos); camera.lookAt(tgt);
       const w = innerWidth, h = innerHeight;
       if (small) camera.setViewOffset(w, h, 0, h * .31, w, h); else camera.setViewOffset(w, h, -Math.min(440, w * .45) / 2, 0, w, h);
+    } else if (vuelo || viaje) {
+      // vista aérea casi cenital durante el vuelo; detrás y arriba de la chiva durante el viaje
+      const yy = vuelo ? vuelo.y : gy;
+      tgt.set(pos.x, yy + 1, pos.y);
+      cpos.set(pos.x - Math.sin(heading) * (vuelo ? 15 : 13), yy + (vuelo ? 30 : 8), pos.y - Math.cos(heading) * (vuelo ? 15 : 13));
+      camera.position.lerp(cpos, Math.min(1, dt * 2.5)); camera.lookAt(tgt);
     } else {
       if (moving && path && performance.now() - cam.lastDrag > 2500 && !reduce) cam.yaw = lerpAng(cam.yaw, heading, dt * .9);
       tgt.set(pos.x, gy + 1.45, pos.y);
@@ -544,12 +785,34 @@ function boot(saved = {}) {
     for (const s of cur.stations) if (Math.hypot(s.x - pos.x, s.z - pos.y) < 2.6) near = { kind: 'station', ref: s };
     if (!near) for (const p of cur.plaques) if (Math.hypot(p.x - pos.x, p.z - pos.y) < 2.4) near = { kind: 'plaque', ref: p };
     if (!near) for (const g of cur.gates) if (g.near(pos)) near = { kind: 'gate', ref: g };
+    const jug = { x: pos.x, z: pos.y };
+    for (const R of cur.retos || []) {
+      if (!near) for (const p of R.puntos()) if (Math.hypot(p.x - pos.x, p.z - pos.y) < p.r && R.etiqueta(p)) { near = { kind: 'reto', ref: p, R }; break; }
+      if (Math.hypot(R.centro.x - pos.x, R.centro.z - pos.y) < 120) R.update(dt, t, jug, S.av.cara === 'lector' ? 18 : 8);
+    }
+    if (!near) for (const d of cur.dogs) if (d.g.visible && Math.hypot(d.pos.x - pos.x, d.pos.y - pos.y) < 1.9) { near = { kind: 'perro', ref: d }; break; }
+    // binóculos: de vez en cuando canta un pájaro cerca y hay unos segundos para mirarlo
+    if (RET.tiene('binoculos') && started && !modalOpen) {
+      aveT -= dt;
+      if (aveT <= 0) {
+        aveT = 22 + Math.random() * 20; const B = cur.sounds(pos).birds || [];
+        let k = -1, dm = 45; B.forEach((b, i) => { const d = Math.hypot(b[0] - pos.x, b[1] - pos.y); if (d < dm) { dm = d; k = i; } });
+        if (k >= 0) { aveAct = { k, hasta: t + 9 }; snd.ctx && snd.chirp?.(B[k][0], B[k][1], { x: camera.position.x, z: camera.position.z, yaw: cam.yaw }); toast('Se oye un pájaro cerca: ¡mira con los binóculos!', 2600); }
+      }
+    }
+    if (aveAct && t > aveAct.hasta) aveAct = null;
+    if (!near && aveAct) near = { kind: 'ave', ref: { k: aveAct.k } };
+    if (cur.id === 2 && !rio) { const L = cur.C.locate(pos.x, pos.y); if (L.s > 30) { const c = cur.C.claroInfo(L.i, L.s, cur.C.RUTA); if (c && c.dr < 1 && c.tr > .45) embarrarme(); } }
+    if (me.barro && Date.now() > (S.barroHasta || 0)) limpiarBarro();
+    if (!near && cur.despegues) for (const d of cur.despegues) if (Math.hypot(d.x - pos.x, d.z - pos.y) < 3.2) { near = { kind: 'despegue', ref: d }; break; }
+    if (cur.paraderos) for (const d of cur.paraderos) { const dd = Math.hypot(d.x - pos.x, d.z - pos.y); if (dd < 30 && !paradasVistas.has(d.id) && (paradasVistas.add(d.id), RET.parada(d.id))) toast(`Conociste el paradero de chiva de ${d.nombre}`, 2600); if (!near && dd < 4) near = { kind: 'paradero', ref: d }; }
+    if (!near && (cur.id === 2 || cur.id === 3) && RET.tiene('neumatico') && !rio) { const K = rioCfg(), L = K.loc(pos.x, pos.y); if (K.cerca(L) && L.i > K.min) near = { kind: 'rio' }; }
     const pr = $('prompt');
     if (near && started && !modalOpen) {
       pr.hidden = false;
       const gOpen = near.kind === 'gate' && (near.ref.kind === 'back' || near.ref.need.every(i => S.done[i]));
-      pr.textContent = near.kind === 'plaque' ? `Leer la placa: ${near.ref.titulo}` : near.kind === 'gate' ? (near.ref.kind === 'back' ? near.ref.nombre : gOpen ? (near.ref.to === 2 ? 'Subir al Cañón del Combeima' : 'Subir al Nevado del Tolima') : near.ref.nombre) : `Entrar a la misión ${near.ref.id}`;
-      const key = near.kind + (near.ref?.id || near.ref?.titulo || near.ref?.kind || '');
+      pr.textContent = near.kind === 'reto' ? near.R.etiqueta(near.ref) : near.kind === 'perro' ? 'Saludar al perro' : near.kind === 'ave' ? 'Mirar el pájaro con los binóculos' : near.kind === 'rio' ? (cur.id === 2 ? 'Bajar por el río en el neumático' : 'Bajar por la quebrada en el neumático') : near.kind === 'despegue' ? (RET.tiene('aladelta') ? `Volar en ala delta desde ${near.ref.nombre}` : `${near.ref.nombre} · necesitas el ala delta`) : near.kind === 'paradero' ? `Tomar la chiva en ${near.ref.nombre}` : near.kind === 'plaque' ? `Leer la placa: ${near.ref.titulo}` : near.kind === 'gate' ? (near.ref.kind === 'back' ? near.ref.nombre : gOpen ? (near.ref.to === 2 ? 'Subir al Cañón del Combeima' : 'Subir al Nevado del Tolima') : near.ref.nombre) : `Entrar a la misión ${near.ref.id}`;
+      const key = near.kind + (near.ref?.id || near.ref?.titulo || near.ref?.kind || '') + (near.kind === 'reto' ? pr.textContent : '');
       if (pr.dataset.k !== key) { pr.dataset.k = key; if (near.kind === 'station') snd.campana(); }
     } else { pr.hidden = true; pr.dataset.k = ''; }
     cur.labels.forEach(s => { const dc = s.position.distanceTo(camera.position); s.visible = s.userData.far || (Math.hypot(s.position.x - pos.x, s.position.z - pos.y) < 170 && dc > 18); });
@@ -584,6 +847,7 @@ function boot(saved = {}) {
     const h = PLAT.hechos(); if (!h) { $('bCode').textContent = 'Entrar con código'; return; }
     $('bCode').textContent = 'Código ' + PLAT.codigo();
     const antes = S.done.slice(); S.done = h; save(); updateHUD();
+    premiarTerritorios();
     if (avisar) { const nuevo = h.findIndex((d, k) => d && !antes[k]); if (nuevo >= 0) celebrar(nuevo); }
   }
   let mActual = 0, vigia = null;
@@ -619,7 +883,7 @@ function boot(saved = {}) {
   $('bCode').onclick = () => { if (PLAT.codigo()) modal(`<p class="eyebrow">Tu sesión</p><h2>Código ${esc(PLAT.codigo())}</h2><p>Tu avance se toma de la plataforma Sofos: las estaciones se marcan cuando superas allí cada misión.</p>`, [{ t: 'Seguir', primary: true }, { t: 'Cambiar de código', fn: () => { closeModal(); try { const st = PLAT.estado() || {}; localStorage.setItem('sofos2:state', JSON.stringify({ codigo: '', res: {}, demo: false })); } catch (e) { } abrirMision(0); } }]); else abrirMision(0); };
   addEventListener('storage', e => { if (e.key === 'sofos2:state' && $('plat').hidden) sincronizar(true); });
 
-  window.__dbg = { goTo, pos, cam, travel, info: () => renderer.info.render, tp: (x, z, yaw) => { pos.set(x, z); heading = yaw; cam.yaw = yaw; cam.cur = cam.dist; }, openMap, complete, S, cur: () => cur };
+  window.__dbg = { PLAT, SYNC, volar, menuVuelo, menuChiva, tomarChiva, vuelo: () => vuelo, viaje: () => viaje, bajarRio, RET, retoUI, near: () => near, interact, goTo, pos, cam, travel, info: () => renderer.info.render, tp: (x, z, yaw) => { pos.set(x, z); heading = yaw; cam.yaw = yaw; cam.cur = cam.dist; }, openMap, complete, S, cur: () => cur };
   const dpr = Math.min(devicePixelRatio, 2); mini.width = mini.clientWidth * dpr || 170; mini.height = mini.clientHeight * dpr || 170;
 
   // arranque: construir el territorio guardado
@@ -628,7 +892,7 @@ function boot(saved = {}) {
     if (S.terr === 2) { $('loading').textContent = 'Subiendo al Cañón del Combeima…'; T[2] = await buildT2(); activate(T[2]); }
     else if (S.terr === 3) { $('loading').textContent = 'Subiendo hacia el Nevado del Tolima…'; T[3] = await buildT3(); activate(T[3]); }
     else activate(T[1]);
-    creator();
+    creator(); premiarTerritorios();
     $('loading').hidden = true; $('start').hidden = false;
     if ((S.started && saved.started) || S.resume) { S.resume = false; $('go').click(); }
     requestAnimationFrame(frame);

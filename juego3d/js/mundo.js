@@ -181,9 +181,23 @@ function addStreet(x0, z0, x1, z1, name, main = false) { STREETS.push({ x0, z0, 
 const zN = cz(12) - W / 2, zS = cz(8) + W / 2, xW = cx(9) - W / 2, xE = cx(1) + W / 2;
 const PARK = { x0: cx(7) + W / 2, x1: cx(5) - W / 2, z0: cz(10) + W / 2, z1: cz(8) - W / 2 };
 const PANO = { x0: cx(9) + W / 2, x1: cx(8) - W / 2, z0: cz(12) + W / 2, z1: cz(10) - W / 2 };
+// sector norte del Parque Centenario (entre calles 10 y 11): la calle 10 cruza el parque sobre un terraplén
+const PARK_N = { x0: PARK.x0, x1: PARK.x1, z0: cz(11) + W / 2, z1: cz(10) - W / 2 };
+// relieve del parque: el terreno baja desde los andenes hasta el fondo (antiguo lago de la quebrada La Pioja)
+const HONDO = 5.2, TALUD = 9;
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export function alturaParque(x, z) {
+  for (const [P, d] of [[PARK, HONDO], [PARK_N, HONDO * .7]]) {
+    if (x <= P.x0 || x >= P.x1 || z <= P.z0 || z >= P.z1) continue;
+    const de = Math.min(x - P.x0, P.x1 - x, z - P.z0, P.z1 - z);
+    return -d * smooth(0, TALUD, de);
+  }
+  return 0;
+}
+G1.ground = alturaParque;
 for (const n of CARRERAS) {
   const x = cx(n);
-  if (n === 6) { addStreet(x - W / 2, zN, x + W / 2, cz(10) + W / 2, 'Carrera 6'); addStreet(x - W / 2, cz(8) - W / 2, x + W / 2, zS, 'Carrera 6'); }
+  if (n === 6) { addStreet(x - W / 2, zN, x + W / 2, cz(11) + W / 2, 'Carrera 6'); addStreet(x - W / 2, cz(8) - W / 2, x + W / 2, zS, 'Carrera 6'); }
   else addStreet(x - W / 2, zN, x + W / 2, zS, 'Carrera ' + n);
 }
 for (const m of CALLES) {
@@ -224,11 +238,12 @@ export function buildWorld(scene, quality) {
   for (let n = 1; n <= 9; n++) for (let m = 7; m <= 12; m++) {
     const b = { x0: cx(n + 1) + W / 2, x1: cx(n) - W / 2, z0: cz(m + 1) + W / 2, z1: cz(m) - W / 2, n, m, type: 'urb' };
     if (n === 8 && (m === 10 || m === 11)) { if (m === 10) blocks.push({ ...PANO, type: 'panoptico' }); continue; }
-    if ((n === 5 || n === 6) && (m === 8 || m === 9)) { if (n === 5 && m === 9) blocks.push({ ...PARK, type: 'parque' }); continue; }
+    if ((n === 5 || n === 6) && (m === 8 || m === 9 || m === 10)) { if (n === 5 && m === 9) blocks.push({ ...PARK, type: 'parque' }); if (n === 5 && m === 10) blocks.push({ ...PARK_N, type: 'parque' }); continue; }
     if (n === 2 && m === 9) b.type = 'plaza';
     if (n === 1 && m === 9) b.type = 'catedral';
     if (n === 2 && m === 10) b.type = 'gobernacion';
     if (n === 3 && m === 10) b.type = 'murillo';
+    if (n === 3 && m === 11) b.type = 'teatro';
     blocks.push(b);
   }
   // zona oriental (más allá de la carrera 1)
@@ -272,6 +287,7 @@ export function buildWorld(scene, quality) {
   murilloToro(blocks.find(b => b.type === 'murillo'), ground, trees, ocobos, benches);
   parqueMusica(scene, ground, plain, trees, ocobos, benches, out);
   conservatorio(plain, arch, ground, out);
+  teatroBiblioteca(blocks.find(b => b.type === 'teatro'), scene, plain, arch, ground, urb, shop, benches, trees);
   ladera(scene, trees, ocobos);
   puerta(scene, plain, out);
 
@@ -427,20 +443,58 @@ function panoptico(scene, plain, arch, ground, out) {
 function parqueCentenario(scene, ground, plain, trees, ocobos, benches, out) {
   const p = PARK, mx = (p.x0 + p.x1) / 2;
   open(p.x0 - SIDE, p.z0 - SIDE, p.x1 + SIDE, p.z1 + SIDE);
-  ground.flat(p.x0, p.z0, p.x1, p.z1, .02, col('#6f9b4d'));
-  const path = col('#d8c9a8');
-  ground.flat(mx - 2, p.z0, mx + 2, p.z1, .03, path);
-  ground.flat(p.x0, 22, p.x1, 25, .03, path);
-  ground.flat(mx - 14, 50, mx + 14, 58, .03, path);
+  open(PARK_N.x0 - SIDE, PARK_N.z0 - SIDE, PARK_N.x1 + SIDE, PARK_N.z1 + SIDE);
+  // terreno del parque con su desnivel y senderos (malla con colores por vértice)
+  const cesped = new THREE.Color('#6f9b4d'), cesped2 = new THREE.Color('#5e8a42'), sendero = new THREE.Color('#d8c9a8'), talud = new THREE.Color('#3f6a2e'), tmp = new THREE.Color();
+  const enSendero = (x, z) => Math.abs(x - mx) < 2.2 || (z > 22 && z < 25) || (z > 50 && z < 58 && Math.abs(x - mx) < 14) || (z < -5 && z > -39 && (Math.abs(z + 22) < 1.6 || Math.hypot(x - mx, z + 22) < 9 && Math.hypot(x - mx, z + 22) > 6.4));
+  for (const P of [PARK, PARK_N]) {
+    const nx = Math.ceil(P.x1 - P.x0), nz = Math.ceil(P.z1 - P.z0);
+    const g = new THREE.PlaneGeometry(P.x1 - P.x0, P.z1 - P.z0, nx, nz); g.rotateX(-Math.PI / 2); g.translate((P.x0 + P.x1) / 2, 0, (P.z0 + P.z1) / 2);
+    const pos = g.attributes.position, cols = [];
+    for (let k = 0; k < pos.count; k++) {
+      const x = pos.getX(k), z = pos.getZ(k), h = alturaParque(x, z);
+      pos.setY(k, h + .02);
+      const de = Math.min(x - P.x0, P.x1 - x, z - P.z0, P.z1 - z), enTalud = de > .3 && de < TALUD - .3;
+      tmp.copy(enSendero(x, z) ? sendero : cesped).lerp(cesped2, enSendero(x, z) ? 0 : Math.max(0, Math.min(.8, -h / HONDO * .35 + Math.sin(x * .3) * Math.cos(z * .27) * .2)));
+      if (enTalud && !enSendero(x, z)) tmp.lerp(talud, .55 * Math.sin(Math.PI * de / TALUD));
+      cols.push(tmp.r, tmp.g, tmp.b);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); mesh.receiveShadow = true; scene.add(mesh);
+  }
+  // escaleras que bajan desde la calle 10 hacia los dos sectores del parque
+  const piedra = new THREE.MeshLambertMaterial({ color: '#c9c0b0' }), baranda = new THREE.MeshLambertMaterial({ color: '#3b3f45' });
+  for (const sg of [1, -1]) {
+    const zIni = sg > 0 ? p.z0 : PARK_N.z1;
+    for (let k = 0; k < TALUD; k++) {
+      const z = zIni + sg * (k + .5), top = alturaParque(mx, z) + .02;
+      const st = new THREE.Mesh(new THREE.BoxGeometry(4.4, .35, 1.02), piedra); st.position.set(mx, top - .15, z); st.receiveShadow = true; scene.add(st);
+    }
+    for (const sx of [-2.4, 2.4]) {
+      const za = zIni, zb = zIni + sg * TALUD, ya = 1, yb = alturaParque(mx, zb) + 1;
+      const L = Math.hypot(zb - za, yb - ya), rail = new THREE.Mesh(new THREE.BoxGeometry(.07, .07, L), baranda);
+      rail.position.set(mx + sx, (ya + yb) / 2, (za + zb) / 2); rail.rotation.x = Math.atan2(ya - yb, zb - za) * (sg > 0 ? 1 : -1) * (sg > 0 ? 1 : 1); rail.lookAt(mx + sx, yb, zb); scene.add(rail);
+      for (const t of [0, .5, 1]) { const zz = za + (zb - za) * t, yy = alturaParque(mx, zz); const po = new THREE.Mesh(new THREE.BoxGeometry(.06, 1, .06), baranda); po.position.set(mx + sx, yy + .5, zz); scene.add(po); }
+    }
+  }
+  // baranda de piedra a lo largo del terraplén de la calle 10 (miradores sobre el parque hondo)
+  for (const zE of [p.z0 + .35, PARK_N.z1 - .35]) for (const [xa, xb] of [[p.x0 + 1, mx - 2.6], [mx + 2.6, p.x1 - 1]]) {
+    const L = xb - xa, mur = new THREE.Mesh(new THREE.BoxGeometry(L, .55, .35), piedra); mur.position.set((xa + xb) / 2, .28, zE); mur.castShadow = true; scene.add(mur);
+    const tope = new THREE.Mesh(new THREE.BoxGeometry(L + .2, .1, .5), new THREE.MeshLambertMaterial({ color: '#e2dbcd' })); tope.position.set((xa + xb) / 2, .6, zE); scene.add(tope);
+    solid(xa, zE - .2, xb, zE + .2, .7);
+  }
+  // fuente circular del sector norte
+  { const yN = alturaParque(mx, -22); const f = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.9, .6, 28), piedra); f.position.set(mx, yN + .3, -22); scene.add(f);
+    const ag = new THREE.Mesh(new THREE.CircleGeometry(5.2, 28), new THREE.MeshLambertMaterial({ color: '#6fb7d6' })); ag.rotation.x = -Math.PI / 2; ag.position.set(mx, yN + .62, -22); scene.add(ag); solidCircle(mx, -22, 6, .6); }
   MAPDATA.parks.push({ ...p, t: 'Parque Centenario' });
   MAPDATA.pois.push({ x: mx, z: 16, t: 'Parque Centenario' });
   // concha acústica: media cúpula abierta hacia la calle 10
-  const ccx = mx, ccz = 72;
+  const ccx = mx, ccz = 72, hb = alturaParque(ccx, ccz - 10);
   const shell = new THREE.Mesh(new THREE.SphereGeometry(11, 28, 12, 0, Math.PI, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#f7f4ee', side: THREE.DoubleSide }));
-  shell.position.set(ccx, .9, ccz); shell.castShadow = true; scene.add(shell);
+  shell.position.set(ccx, hb + .9, ccz); shell.castShadow = true; scene.add(shell);
   const ribs = new THREE.Mesh(new THREE.TorusGeometry(11.05, .25, 6, 28, Math.PI), new THREE.MeshLambertMaterial({ color: '#584C9A' }));
-  ribs.position.set(ccx, .9, ccz); scene.add(ribs);
-  plain.box(ccx - 11.5, ccz - 8, ccx + 11.5, ccz + 1, 0, .9, col('#bfb6a8'), col('#9a7b5b'));
+  ribs.position.set(ccx, hb + .9, ccz); scene.add(ribs);
+  plain.box(ccx - 11.5, ccz - 8, ccx + 11.5, ccz + 1, hb - 2, hb + .9, col('#bfb6a8'), col('#9a7b5b'));
   solid(ccx - 11.5, ccz - 8, ccx + 11.5, ccz + 11, 11);
   // graderías en arco
   const seat = new THREE.BoxGeometry(2.2, .45, .9);
@@ -456,10 +510,14 @@ function parqueCentenario(scene, ground, plain, trees, ocobos, benches, out) {
   }
   const im = new THREE.InstancedMesh(seat, new THREE.MeshLambertMaterial({ color: '#b3aca1' }), seats.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
-  seats.forEach(([x, z, r, y], i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r); s.set(1, y / .45, 1); m4.compose(new THREE.Vector3(x, y / 2 - .2, z), q, s); im.setMatrixAt(i, m4); });
+  seats.forEach(([x, z, r, y], i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r); s.set(1, (y + 1.2) / .45, 1); m4.compose(new THREE.Vector3(x, alturaParque(x, z) + y / 2 - .8, z), q, s); im.setMatrixAt(i, m4); });
   im.receiveShadow = true; scene.add(im);
-  LABELS.push({ x: ccx, y: 13.5, z: ccz - 2, t: 'Concha acústica Garzón y Collazos', size: 1.05 });
+  LABELS.push({ x: ccx, y: hb + 13.5, z: ccz - 2, t: 'Concha acústica Garzón y Collazos', size: 1.05 });
   LABELS.push({ x: mx, y: 8, z: 14, t: 'Parque Centenario', size: 1.15 });
+  LABELS.push({ x: mx, y: 6, z: -22, t: 'Parque Centenario · sector norte', size: .9 });
+  PLAQUES.push({ x: mx + 4, z: 7.5, titulo: 'Un parque en hondonada',
+    texto: 'El Parque Centenario tiene una gran pendiente respecto al centro de la ciudad. En su parte baja hubo un lago que canalizaba la quebrada La Pioja; después se secó y en 1983 se construyó allí la concha acústica. La calle 10 lo atraviesa sobre un terraplén, con escaleras que bajan a los dos sectores. En el juego, el relieve está simplificado.',
+    fuente: 'Pinzón, Muñoz y Moncaleano, «Diseño y renovación del Parque Centenario y la concha acústica Garzón y Collazos», Universidad del Tolima' });
   PLAQUES.push({ x: mx + 4, z: 50.5, titulo: 'Concha acústica Garzón y Collazos',
     texto: 'Escenario al aire libre del Parque Centenario, nombrado en honor al dueto tolimense Garzón y Collazos. Aquí se presentan conciertos y actos del Festival Folclórico Colombiano. Fue renovado y reabierto en 2026.',
     fuente: 'El Espectador (2026); Colombia Travel' });
@@ -467,11 +525,20 @@ function parqueCentenario(scene, ground, plain, trees, ocobos, benches, out) {
   // árboles del parque
   for (let i = 0; i < 70; i++) {
     const x = rr(p.x0 + 2, p.x1 - 2), z = rr(p.z0 + 2, p.z1 - 2);
-    if (Math.abs(x - mx) < 4 || (z > 20 && z < 27) || (z > 44 && Math.abs(x - ccx) < 26)) continue;
+    if (Math.abs(x - mx) < 4 || (z > 20 && z < 27) || (z > 44 && Math.abs(x - ccx) < 26) || z < 14) continue;
     (rnd() < .25 ? ocobos : trees).push([x, z, rr(1, 1.5)]);
     solidCircle(x, z, .5, 0);
   }
-  for (let i = 0; i < 10; i++) { const x = rr(p.x0 + 4, p.x1 - 4), z = rr(8, 42); if (Math.abs(x - mx) < 5) continue; benches.push([x, z, rnd() * 3]); solid(x - 1, z - .4, x + 1, z + .4, .5); }
+  for (let i = 0; i < 10; i++) { const x = rr(p.x0 + 4, p.x1 - 4), z = rr(16, 42); if (Math.abs(x - mx) < 5) continue; benches.push([x, z, rnd() * 3]); solid(x - 1, z - .4, x + 1, z + .4, .5); }
+  // árboles y bancas del sector norte
+  for (let i = 0; i < 38; i++) {
+    const x = rr(PARK_N.x0 + 2, PARK_N.x1 - 2), z = rr(PARK_N.z0 + 2, PARK_N.z1 - 2);
+    if (Math.abs(x - mx) < 4 || Math.abs(z + 22) < 2.5 || Math.hypot(x - mx, z + 22) < 10 || z > -14) continue;
+    (rnd() < .3 ? ocobos : trees).push([x, z, rr(1, 1.5)]); solidCircle(x, z, .5, 0);
+  }
+  for (const [x, z, r] of [[mx - 8, -30, 0], [mx + 8, -30, 0], [mx - 12, -22, Math.PI / 2], [mx + 12, -22, Math.PI / 2]]) { benches.push([x, z, r]); solid(x - 1, z - .4, x + 1, z + .4, .5); }
+  PARK_SPOTS.push([mx, -28], [mx - 10, -22], [mx + 10, -16]);
+  MAPDATA.parks.push({ ...PARK_N, t: '' });
   PARK_SPOTS.push([mx, 10], [mx, 23], [p.x0 + 8, 23], [p.x1 - 8, 23], [mx - 10, 54], [mx + 10, 54], [mx, 38]);
   PIGEON_SPOTS.push([mx + 5, 30], [mx - 8, 53]);
   BIRD_SOURCES.push([mx - 20, 30], [mx + 20, 40]);
@@ -500,6 +567,51 @@ function plazaBolivar(scene, ground, plain, palms, benches, trees, out) {
   MAPDATA.pois.push({ x: mx, z: mz, t: 'Plaza de Bolívar' });
   PARK_SPOTS.push([mx - 9, mz - 9], [mx + 9, mz + 9], [mx - 9, mz + 9], [mx + 9, mz - 9]);
   PIGEON_SPOTS.push([mx + 5, mz + 5]);
+}
+
+
+// ---------- Teatro Tolima y Biblioteca Darío Echandía (carrera 3 entre calles 11 y 12; ubicación aproximada en la manzana) ----------
+function teatroBiblioteca(b, scene, plain, arch, ground, urb, shop, benches, trees) {
+  const crema = col('#efe3c6'), ocre = col('#d9b77a'), vino = col('#7a2f3a'), gris = col('#bdb6aa');
+  // Teatro Tolima: volumen art déco con torre escalonada sobre la carrera 3
+  const tx0 = b.x1 - 21, tz0 = b.z0 + 1, tz1 = b.z0 + 19, tzm = (tz0 + tz1) / 2;
+  plain.box(tx0, tz0, b.x1 - .5, tz1, 0, 13, crema, crema);
+  plain.box(tx0 - .2, tz0 - .2, b.x1 - .3, tz1 + .2, 13, 13.6, ocre, ocre);
+  for (let z = tz0 + 1.5; z < tz1 - 1; z += 2.2) if (Math.abs(z - tzm) > 3.6) plain.box(b.x1 - .6, z - .35, b.x1 - .35, z + .35, 5.4, 12.2, col('#9e8a63'), col('#9e8a63'));
+  plain.box(b.x1 - 3.4, tzm - 3.2, b.x1 - .3, tzm + 3.2, 0, 18, ocre, crema);
+  plain.box(b.x1 - 2.8, tzm - 2.2, b.x1 - .5, tzm + 2.2, 18, 21, ocre, ocre);
+  plain.box(b.x1 - 2.2, tzm - 1.2, b.x1 - .8, tzm + 1.2, 21, 23, crema, crema);
+  for (const dz of [-5.5, -4.2, 4.2, 5.5]) plain.box(b.x1 - .9, tzm + dz - .25, b.x1 - .2, tzm + dz + .25, 0, 14.5, ocre, ocre);
+  plain.box(b.x1 - .5, tzm - 6.5, b.x1 + 1.6, tzm + 6.5, 4.2, 4.6, vino, vino);   // marquesina
+  solid(tx0, tz0, b.x1, tz1, 14);
+  const letrero = canvasTex(512, 96, (g, w, h) => { g.fillStyle = '#7a2f3a'; g.fillRect(0, 0, w, h); g.fillStyle = '#f7e7b0'; g.font = 'bold 58px Quicksand, sans-serif'; g.textAlign = 'center'; g.fillText('TEATRO TOLIMA', w / 2, 70); }, false);
+  const lt = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7), new THREE.MeshLambertMaterial({ map: letrero })); lt.position.set(b.x1 + .02, 6.1, tzm); lt.rotation.y = Math.PI / 2; scene.add(lt);
+  const puerta = new THREE.Mesh(new THREE.PlaneGeometry(5, 3.6), new THREE.MeshLambertMaterial({ color: '#3a2a22' })); puerta.position.set(b.x1 + .01, 1.8, tzm); puerta.rotation.y = Math.PI / 2; scene.add(puerta);
+  LABELS.push({ x: b.x1 - 6, y: 27, z: tzm, t: 'Teatro Tolima', size: .95 });
+  PLAQUES.push({ x: b.x1 + 1.2, z: tz1 + 2, titulo: 'Teatro Tolima',
+    texto: 'Construido entre 1938 y 1942 con planos del arquitecto Elí Moreno, es un teatro de estilo art déco con capacidad para unas mil personas. Fue declarado Monumento Nacional en 1996. En el juego, su lugar dentro de la manzana es aproximado.',
+    fuente: 'Decreto 708 de 1996 (Presidencia de la República); Location Colombia' });
+  MAPDATA.pois.push({ x: b.x1 - 10, z: tzm, t: 'Teatro Tolima' });
+  // Plazoleta y Biblioteca Darío Echandía, hacia la calle 11
+  const pz0 = b.z1 - 13, px0 = b.x1 - 18;
+  ground.flat(px0, pz0, b.x1, b.z1, .035, col('#d6cbb6'));
+  ground.flat(px0 + 2, pz0 + 2, b.x1 - 2, b.z1 - 2, .04, col('#c9bca3'));
+  open(px0, pz0, b.x1, b.z1);
+  for (const [x, z] of [[px0 + 3, pz0 + 3], [b.x1 - 3, pz0 + 3], [px0 + 3, b.z1 - 3], [b.x1 - 3, b.z1 - 3]]) { trees.push([x, z, 1.1]); solidCircle(x, z, .5, 0); }
+  benches.push([px0 + 9, pz0 + 4, 0], [px0 + 9, b.z1 - 4, 0]);
+  const bx0 = b.x0 + 1, bx1 = px0 - .5, bz0 = b.z1 - 15, bz1 = b.z1 - .5;
+  arch.box(bx0, bz0, bx1, bz1, 0, 10, col('#b4653f'), col('#c97a52'), 4.2, 3.6);
+  plain.box(bx1 - 1.2, bz0 + 3, bx1 + .3, bz1 - 3, 0, 11.2, gris, gris);
+  solid(bx0, bz0, bx1 + .3, bz1, 10);
+  const lb = canvasTex(512, 96, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#5A1745'; g.font = 'bold 40px Quicksand, sans-serif'; g.textAlign = 'center'; g.fillText('BIBLIOTECA DARÍO ECHANDÍA', w / 2, 62); }, false);
+  const lbm = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 1.6), new THREE.MeshLambertMaterial({ map: lb })); lbm.position.set(bx1 + .33, 8.2, (bz0 + bz1) / 2); lbm.rotation.y = Math.PI / 2; scene.add(lbm);
+  LABELS.push({ x: (bx0 + bx1) / 2, y: 17, z: (bz0 + bz1) / 2, t: 'Biblioteca Darío Echandía', size: .85 });
+  PLAQUES.push({ x: px0 + 4, z: b.z1 - 1.5, titulo: 'Biblioteca Darío Echandía',
+    texto: 'Es el Centro Cultural del Banco de la República en Ibagué. Abrió el 20 de marzo de 1984 y guarda más de 70.000 materiales, entre ellos la colección personal de Darío Echandía. En el juego, su lugar dentro de la manzana es aproximado.',
+    fuente: 'Banco de la República, Centro Cultural de Ibagué' });
+  MAPDATA.pois.push({ x: (bx0 + bx1) / 2, z: (bz0 + bz1) / 2, t: 'Biblioteca' });
+  // resto de la manzana: casas
+  urbanBlock({ ...b, x1: tx0 - 1, z1: bz0 - 1 }, urb, shop, plain, false);
 }
 
 // ---------- Catedral (calle 10 entre carreras 1 y 2, frente a la Plaza de Bolívar) ----------
@@ -640,7 +752,8 @@ function puerta(scene, plain, out) {
 function nearFade(m) {
   m.onBeforeCompile = sh => {
     sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvWp = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
-    sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n float dcam = distance(vWp, cameraPosition);\n if (dcam < 7.0) { float th = (dcam - 2.5) / 4.5; if (fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > th) discard; }');
+    // tramado ordenado (Bayer 4×4): se ve como una transparencia pareja en lugar de un granulado
+    sh.fragmentShader = 'varying vec3 vWp;\nfloat bayer4(vec2 p){ ivec2 q = ivec2(mod(p, 4.0)); int i = q.x + q.y * 4; const float m[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.); return (m[i] + .5) / 16.; }\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n float dcam = distance(vWp, cameraPosition);\n if (dcam < 6.5) { float th = smoothstep(2.0, 6.5, dcam); if (bayer4(gl_FragCoord.xy) > th) discard; }');
   };
   return m;
 }
@@ -654,7 +767,7 @@ function instTrees(scene, trees, ocobos, palms, hi) {
   const greens = ['#4f8a3c', '#5d9845', '#3f7a35', '#6aa34d', '#4c7f3a'], pinks = ['#f06aa8', '#ee82b5', '#e85d9e', '#f59ac3'];
   all.forEach(([x, z, k, kind], i) => {
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6);
-    p.set(x, 0, z); s.set(k, k, k); m.compose(p, q, s); trunk.setMatrixAt(i, m);
+    p.set(x, groundY(x, z), z); s.set(k, k, k); m.compose(p, q, s); trunk.setMatrixAt(i, m);
     s.set(k * rr(.9, 1.15), k * rr(.85, 1.1), k * rr(.9, 1.15)); m.compose(p, q, s); crown.setMatrixAt(i, m);
     crown.setColorAt(i, c.set(kind ? pick(pinks) : pick(greens)));
   });
@@ -662,7 +775,7 @@ function instTrees(scene, trees, ocobos, palms, hi) {
   const leafG = new THREE.ConeGeometry(2.6, 1.6, 7, 1, true).rotateX(Math.PI).translate(0, 7.6, 0);
   const leaves = new THREE.InstancedMesh(leafG, nearFade(new THREE.MeshLambertMaterial({ color: '#4d8a3a', side: THREE.DoubleSide })), Math.max(1, palms.length));
   palms.forEach(([x, z, k], i) => {
-    p.set(x, 0, z); q.identity(); s.set(k * .8, k * 2.5, k * .8); m.compose(p, q, s); trunk.setMatrixAt(all.length + i, m);
+    p.set(x, groundY(x, z), z); q.identity(); s.set(k * .8, k * 2.5, k * .8); m.compose(p, q, s); trunk.setMatrixAt(all.length + i, m);
     s.set(k, k, k); m.compose(p, q, s); leaves.setMatrixAt(i, m);
   });
   leaves.count = palms.length;
@@ -672,7 +785,7 @@ function instSimple(scene, list, geo, color, hi) {
   if (!list.length) return;
   const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color }), list.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
-  list.forEach(([x, z, r], i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r || 0); p.set(x, 0, z); m.compose(p, q, s); im.setMatrixAt(i, m); });
+  list.forEach(([x, z, r], i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r || 0); p.set(x, groundY(x, z), z); m.compose(p, q, s); im.setMatrixAt(i, m); });
   im.castShadow = hi; scene.add(im);
 }
 function instLamps(scene, lamps, hi) {

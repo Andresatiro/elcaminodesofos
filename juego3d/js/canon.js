@@ -3,8 +3,8 @@
 // con el Nevado del Tolima al fondo.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { crearCorredor } from './corredor.js';
-import { useGrid, open, solid, solidCircle, openCircle, isWalk, rnd, rr, pick, canvasTex, Builder, col, texWin, texShop, WALLS, ROOFS, nearFade, fondoCielo } from './mundo.js';
+import { crearCorredor } from './corredor.js?v=12';
+import { useGrid, open, solid, solidCircle, openCircle, isWalk, rnd, rr, pick, canvasTex, Builder, col, texWin, texShop, WALLS, ROOFS, nearFade, fondoCielo } from './mundo.js?v=12';
 
 export const CB = { x0: -70, x1: 790, z0: -250, z1: 250 };
 // eje de la vía (x, z): curvas en S que suben poco a poco hacia el Nevado
@@ -12,7 +12,31 @@ const CTRL = [[-70, 0], [-20, 0], [30, 18], [75, 40], [115, 30], [150, -5], [185
 const ELEV = [[-70, 0], [20, 4], [80, 12], [115, 14], [200, 28], [260, 32], [360, 50], [440, 55], [530, 74], [610, 80], [700, 98], [790, 104]];
 const riverS = i => -13 + 2.5 * Math.sin(i * .011) + 1.5 * Math.sin(i * .031);
 const noise = (x, z) => Math.sin(x * .045 + 1.3) * Math.cos(z * .052) + .55 * Math.sin(x * .11 + z * .09) + .3 * Math.cos(x * .23 - z * .19);
+// claro del bosque para el reto «El sendero de las razones» (entre Llanitos y Pastales)
+export const CLARO = { x: 167, sC: 34, ra: 14, rs: 11, alto: 5.1 };
+let icClaro = -1, dsClaro = .5;
+const segD = (u, s, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((u - a[0]) * dx + (s - a[1]) * dy) / (dx * dx + dy * dy))); return [Math.hypot(u - a[0] - t * dx, s - a[1] - t * dy), t]; };
+export const RAMAL = { izq: [[3, 44], [14, 56]], der: [[-3, 44], [-14, 56]] };   // izquierda = +u mirando hacia el bosque
+export function claroInfo(i, s, R) {
+  if (icClaro < 0) { let b = 0; for (let k = 0; k < R.x.length; k++) if (Math.abs(R.x[k] - CLARO.x) < Math.abs(R.x[b] - CLARO.x)) b = k; icClaro = b; dsClaro = R.len / (R.x.length - 1); }
+  const u = (i - icClaro) * dsClaro;
+  if (Math.abs(u) > 60 || s < 3 || s > 100) return null;
+  const dc = Math.hypot(u / CLARO.ra, (s - CLARO.sC) / CLARO.rs);
+  const tv = (s - 6) / 18, dv = tv >= -.05 && tv <= 1.05 ? Math.abs(u - (-6 + tv * 6)) / 1.7 : 99;
+  const [dl, tl] = segD(u, s, ...RAMAL.izq), [dr, tr] = segD(u, s, ...RAMAL.der);
+  return { u, dc, tv, dv, dl: dl / 1.6, tl, dr: dr / 1.6, tr };
+}
+const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function terrain(i, s, x, z, R) {
+  const c = s > 3 ? claroInfo(i, s, R) : null; if (!c) return terrainBase(i, s, x, z, R);
+  const e = R.y[i];
+  let h = terrainBase(i, s, x, z, R);
+  // hombro de montaña suave alrededor del claro (la ladera se aplana para que el bosque sea transitable)
+  if (s > 18) { const k = s - 18, f = 1 - .9 * sstep(2.4, .9, Math.hypot(c.u / 24, (s - 38) / 24)); h = e + 1.62 + (Math.pow(k, 1.42) * .68 + noise(x, z) * Math.min(1, k / 10) * 6) * f; }
+  const wc = sstep(1.5, 1, c.dc); if (wc > 0) h = h + (e + CLARO.alto - h) * wc;
+  return h;
+}
+function terrainBase(i, s, x, z, R) {
   const e = R.y[i], sr = riverS(i);
   if (s >= -4.5 && s <= 4.5) return e;
   if (s > 4.5) {
@@ -57,6 +81,12 @@ export function buildCanon(scene, quality) {
     if (s > -9.5 && s < 16.5 && ii > 4 && ii < NS - 6) G2.walk[k] = 1;
     else G2.hgt[k] = h;
   }
+  // claro, vereda y ramales del reto
+  for (let j = 0; j < G2.GH; j++) for (let i = 0; i < G2.GW; i++) {
+    const x = CB.x0 + i + .5, z = CB.z0 + j + .5, [s, ii] = latS(x, z); if (s < 3 || s > 70) continue;
+    const c = claroInfo(ii, s, RUTA); if (!c) continue;
+    if (c.dc < .97 || c.dv < .9 || (c.dl < .85 && c.tl < .75) || (c.dr < .85 && c.tr < .75)) G2.walk[j * G2.GW + i] = 1;
+  }
   // límites de los extremos
   for (const [x, z] of [at(iBack, 0)]) { const L = locate(x, z); for (let s = -10; s <= 17; s += .5) { const [px, pz] = at(L.i - 6, s); solidCircle(px, pz, .8, 3); } }
   // ---------- cielo, montañas lejanas y nevado ----------
@@ -75,7 +105,7 @@ export function buildCanon(scene, quality) {
 
   // ---------- terreno ----------
   {
-    const cMeadow = col('#86b45a'), cForest = col('#4a7d37'), cForest2 = col('#5c8d3f'), cRock = col('#8d877a'), cBank = col('#9a9b84'), cBed = col('#6f7f80');
+    const cMeadow = col('#86b45a'), cForest = col('#4a7d37'), cForest2 = col('#5c8d3f'), cRock = col('#8d877a'), cBank = col('#9a9b84'), cBed = col('#6f7f80'), cDirt = col('#9b7a52');
     const g = K.malla((c, v) => {
       const s = v.s, sr = riverS(v.i);
       if (s > 4.5 && s < 18) c.copy(cMeadow).lerp(cForest2, Math.max(0, (s - 12) / 6) * .6);
@@ -83,6 +113,13 @@ export function buildCanon(scene, quality) {
       else if (s <= sr + 3.2 && s >= sr - 3.2) c.copy(cBed);
       else if (s < sr - 3.2 && s > sr - 9) c.copy(cBank);
       else c.copy(v.slope > 1.25 ? cRock : (noise(v.x * 3, v.z * 3) > .2 ? cForest : cForest2)).lerp(cRock, Math.max(0, Math.min(.6, (v.slope - .9))));
+      // vereda, claro y ramales del reto: tierra pisada
+      const ci = s > 3 ? claroInfo(v.i, s, RUTA) : null;
+      if (ci) {
+        const tierra = Math.max(sstep(1.1, .6, ci.dv), sstep(1.05, .55, ci.dl), sstep(1.05, .55, ci.dr), sstep(.75, .35, ci.dc) * .55);
+        if (tierra > 0) c.lerp(cDirt, tierra * Math.min(1, Math.max(.55, .8 + .12 * noise(v.x * 4, v.z * 4))));
+        else if (ci.dc < 1.2) c.lerp(cMeadow, .35);
+      }
       c.multiplyScalar(.93 + .1 * Math.sin(v.x * .7 + v.z * 1.3));
     }, hi ? 1 : 2);
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.receiveShadow = hi; scene.add(m);
@@ -106,7 +143,7 @@ export function buildCanon(scene, quality) {
   const flowTex = canvasTex(64, 256, (g, w, h) => { g.fillStyle = '#4f9ec4'; g.fillRect(0, 0, w, h); for (let k = 0; k < 70; k++) { g.fillStyle = `rgba(255,255,255,${rr(.15, .55)})`; g.fillRect(rr(0, w), rr(0, h), rr(3, 14), rr(6, 30)); } });
   const river = new THREE.Mesh(ribbon(riverS, 6.8, 1.0, () => col('#ffffff'), 2), new THREE.MeshLambertMaterial({ map: flowTex, transparent: true, opacity: .93, side: THREE.DoubleSide }));
   flowTex.repeat.set(1, .12); scene.add(river);
-  out.update.push(t => { flowTex.offset.y = -t * .9; });
+  out.update.push(t => { flowTex.offset.y = t * .9; });   // el agua baja del Nevado hacia Ibagué
   // ---------- caídas de agua en la ladera opuesta ----------
   const fallTex = canvasTex(32, 128, (g, w, h) => { g.fillStyle = '#dff1f8'; g.fillRect(0, 0, w, h); for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(120,170,200,${rr(.2, .5)})`; g.fillRect(rr(0, w), rr(0, h), rr(1, 4), rr(10, 30)); } });
   fallTex.repeat.set(1, 2);
@@ -164,10 +201,10 @@ export function buildCanon(scene, quality) {
   // estanques junto a Pastales
   { const P = PUEBLOS[1]; for (const d of [36, 46]) { const [x, z] = at(P.i + d, 12.5), y = sueloCanon(x, z); const pond = new THREE.Mesh(new THREE.CircleGeometry(2.6, 16), new THREE.MeshPhongMaterial({ color: '#4f9ec4', shininess: 80 })); pond.rotation.x = -Math.PI / 2; pond.position.set(x, y + .08, z); scene.add(pond); solidCircle(x, z, 2.6, 0); } }
   // ganado en potreros
-  for (const [fx, n] of [[160, 4], [330, 5], [515, 4]]) { const i = idxAtX(fx); for (let k = 0; k < n; k++) { const [x, z] = at(i + k * 22 - 40, rr(12, 15.5)); HERD2.push({ x, z, kind: fx === 515 ? "caballo" : (k === 4 ? "caballo" : "vaca") }); } }
+  for (const [fx, n] of [[330, 5], [515, 4]]) { const i = idxAtX(fx); for (let k = 0; k < n; k++) { const [x, z] = at(i + k * 22 - 40, rr(12, 15.5)); HERD2.push({ x, z, kind: fx === 515 ? "caballo" : (k === 4 ? "caballo" : "vaca") }); } }
   // cerca de potrero
   const fence = [];
-  for (const fx of [160, 330, 515]) {
+  for (const fx of [330, 515]) {
     const i0 = idxAtX(fx) - 40;
     for (let k = 0; k <= 160; k += 4) {
       if (k > 72 && k < 88) continue;                       // portillo de entrada
@@ -185,9 +222,12 @@ export function buildCanon(scene, quality) {
     const i = Math.floor(rr(10, NS - 10)), side = rnd() < .5 ? 1 : -1;
     const s = side > 0 ? rr(17, 120) : riverS(i) - rr(9, 120);
     const [x, z] = at(i, s); if (x < CB.x0 + 2 || x > CB.x1 - 2 || z < CB.z0 + 2 || z > CB.z1 - 2) continue;
+    if (enClaro(x, z, 2.5)) continue;
     trees.push([x, z, rr(1, 1.8), 0]);
   }
-  for (let k = 0; k < 70; k++) { const i = Math.floor(rr(20, NS - 20)); const [x, z] = at(i, rr(5.5, 16)); if (!isWalk(x, z)) continue; trees.push([x, z, rr(1, 1.5), 0]); solidCircle(x, z, .6, 0); }
+  // bosque denso alrededor del claro y la vereda
+  for (let k = 0; k < (hi ? 160 : 90); k++) { const u = rr(-34, 34), so = rr(14, 66); const [x, z] = claroAt(u, so); if (enClaro(x, z, 1.6)) continue; trees.push([x, z, rr(1.1, 1.7), rnd() < .12 ? 1 : 0]); }
+  for (let k = 0; k < 70; k++) { const i = Math.floor(rr(20, NS - 20)); const [x, z] = at(i, rr(5.5, 16)); if (!isWalk(x, z) || enClaro(x, z, 2)) continue; trees.push([x, z, rr(1, 1.5), 0]); solidCircle(x, z, .6, 0); }
   for (let k = 0; k < (hi ? 160 : 80); k++) { const i = Math.floor(rr(20, NS - 20)); const sr = riverS(i); const [x, z] = at(i, rnd() < .6 ? rr(sr + 3.6, -7.5) : sr - rr(4, 8)); guaduas.push([x, z]); if (isWalk(x, z)) solidCircle(x, z, .9, 0); }
   // árboles instanciados con su altura de suelo
   {
@@ -281,3 +321,7 @@ export function buildCanon(scene, quality) {
   return out;
 }
 export const RIVER_S = riverS;
+// utilidades del claro: coordenadas locales (u a lo largo de la vía, s hacia el bosque) → mundo
+export function claroAt(u, s) { claroInfo(0, 10, RUTA); return at(Math.max(0, Math.min(NS - 1, Math.round(icClaro + u / dsClaro))), s); }
+export function enClaro(x, z, margen = 0) { const [s, ii] = latS(x, z); const c = s > 3 ? claroInfo(ii, s, RUTA) : null; if (!c) return false; const k = 1 + margen / 10; return c.dc < k || c.dv < k + .3 || c.dl < k + .2 || c.dr < k + .2; }
+export const sueloC = (x, z) => sueloCanon(x, z);
